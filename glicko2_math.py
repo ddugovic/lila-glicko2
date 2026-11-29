@@ -47,9 +47,9 @@ def evaluate_rating_period(
     min_phi = MIN_RD / GLICKO2_SCALE
     white_adv_mu = white_adv_elo / GLICKO2_SCALE
 
-    mus = np.zeros(n_players, dtype=np.float64)
-    phis = np.full(n_players, max_phi, dtype=np.float64)
-    sigmas = np.full(n_players, INIT_VOL, dtype=np.float64)
+    mus = np.zeros(n_players, dtype=np.float32)
+    phis = np.full(n_players, max_phi, dtype=np.float32)
+    sigmas = np.full(n_players, INIT_VOL, dtype=np.float32)
     last_played = np.full(n_players, -1.0, dtype=np.float64)
 
     all_ll_sum = np.zeros(n_players, dtype=np.float64)
@@ -110,8 +110,10 @@ def evaluate_rating_period(
                 if fix_b < ref_min_rd[b]:
                     ref_min_rd[b] = fix_b
 
-        mus[w], phis[w], sigmas[w] = update_player_m1(mus[w], phi_star_w, sigmas[w], mus[b] - white_adv_mu, phi_star_b, s_w, tau, min_phi, min_mu, max_mu)
-        mus[b], phis[b], sigmas[b] = update_player_m1(mus[b], phi_star_b, sigmas[b], mus[w] + white_adv_mu, phi_star_w, 1.0 - s_w, tau, min_phi, min_mu, max_mu)
+        nw_mu, nw_phi, nw_sig = update_player_m1(float(mus[w]), phi_star_w, float(sigmas[w]), float(mus[b]) - white_adv_mu, phi_star_b, s_w, tau, min_phi, min_mu, max_mu)
+        nb_mu, nb_phi, nb_sig = update_player_m1(float(mus[b]), phi_star_b, float(sigmas[b]), float(mus[w]) + white_adv_mu, phi_star_w, 1.0 - s_w, tau, min_phi, min_mu, max_mu)
+        mus[w], phis[w], sigmas[w] = np.float32(nw_mu), np.float32(nw_phi), np.float32(nw_sig)
+        mus[b], phis[b], sigmas[b] = np.float32(nb_mu), np.float32(nb_phi), np.float32(nb_sig)
         last_played[w], last_played[b] = t, t
 
     eval_span = (last_eval_day - first_eval_day) if first_eval_day >= 0.0 else 1.0
