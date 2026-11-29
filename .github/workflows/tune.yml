@@ -81,6 +81,11 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.txt"
       - run: pip install -r requirements.txt
+      - name: Cache Numba compiled kernels
+        uses: actions/cache@v4
+        with:
+          path: "**/__pycache__"
+          key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
       - name: Run 2013 end-to-end test across all categories
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -105,6 +110,11 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.txt"
       - run: pip install -r requirements.txt
+      - name: Cache Numba compiled kernels
+        uses: actions/cache@v4
+        with:
+          path: "**/__pycache__"
+          key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
       - name: Run Glicko-2 tuning for standard
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -160,6 +170,11 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.txt"
       - run: pip install -r requirements.txt
+      - name: Cache Numba compiled kernels
+        uses: actions/cache@v4
+        with:
+          path: "**/__pycache__"
+          key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
       - name: Run Glicko-2 tuning for ${{ matrix.variant }}
         if: ${{ github.event.inputs.category == 'all' || github.event.inputs.category == 'variants' || github.event.inputs.category == matrix.variant }}
         env:
