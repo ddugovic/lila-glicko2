@@ -22,6 +22,20 @@ RESULT_SCORES: dict[str, float] = {
     "1/2-1/2": 0.5,
 }
 
+WANTED_KEYS: frozenset[bytes] = frozenset(
+    {
+        b"Event",
+        b"White",
+        b"Black",
+        b"Result",
+        b"UTCDate",
+        b"UTCTime",
+        b"TimeControl",
+        b"WhiteElo",
+        b"BlackElo",
+    }
+)
+
 
 def lichess_db_url(category: str, year_month: str) -> str:
     """Builds the official Lichess database URL for a category and YYYY-MM string."""
@@ -41,25 +55,20 @@ def iter_pgn_headers(url: str, timeout: int = 60):
             in_moves = False
 
             for raw_line in byte_stream:
-                line = raw_line.strip()
-                if not line:
-                    if tags:
-                        in_moves = True
-                    continue
-
-                if line.startswith(b"[") and line.endswith(b"]"):
+                if raw_line.startswith(b"["):
                     if in_moves and tags:
                         yield tags
                         tags = {}
                         in_moves = False
 
-                    space_idx = line.find(b" ")
-                    first_q = line.find(b'"', space_idx + 1) if space_idx != -1 else -1
-                    last_q = line.rfind(b'"')
-                    if space_idx != -1 and first_q != -1 and last_q > first_q:
-                        key = line[1:space_idx].decode("ascii", errors="replace")
-                        val = line[first_q + 1 : last_q].decode("utf-8", errors="replace")
-                        tags[key] = val
+                    space_idx = raw_line.find(b" ")
+                    if space_idx != -1:
+                        key_bytes = raw_line[1:space_idx]
+                        if key_bytes in WANTED_KEYS:
+                            first_q = raw_line.find(b'"', space_idx + 1)
+                            last_q = raw_line.rfind(b'"')
+                            if first_q != -1 and last_q > first_q:
+                                tags[key_bytes.decode("ascii")] = raw_line[first_q + 1 : last_q].decode("utf-8", errors="replace")
                 elif tags:
                     in_moves = True
 
