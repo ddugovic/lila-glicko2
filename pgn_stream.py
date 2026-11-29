@@ -32,7 +32,7 @@ def lichess_db_url(category: str, year_month: str) -> str:
 
 def iter_pgn_headers(url: str, timeout: int = 60):
     """Streams a .pgn.zst URL and yields one dict of PGN header tags per game."""
-    req = urllib.request.Request(url, headers={"User-Agent": "lila-glicko2-ingestor/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "ddugovic/lila-glicko2"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         dctx = zstd.ZstdDecompressor()
         with dctx.stream_reader(resp, read_size=1 << 20) as zreader:
