@@ -1,6 +1,6 @@
 ## Glicko-2 Tuning for Lichess
 
-Research with Google Gemini, powered by https://huggingface.co/Lichess
+Research with Google Gemini, powered by https://database.lichess.org/
 
 ### Background
 

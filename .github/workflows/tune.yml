@@ -51,6 +51,14 @@ on:
         description: "Optional minimum idle gap in days before scoring (e.g., 1.0)"
         required: false
         default: "0"
+      source:
+        description: "Data source (database.lichess.org or Hugging Face)"
+        required: true
+        default: "lichess"
+        type: choice
+        options:
+          - lichess
+          - hf
 
 env:
   PYTHONUNBUFFERED: "1"
@@ -121,7 +129,7 @@ jobs:
         run: |
           SPEED="${{ github.event.inputs.speed }}"
           if [ "$SPEED" = "default" ]; then SPEED="all"; fi
-          BASE_ARGS=(--category standard --speed "$SPEED" --partitions ${{ github.event.inputs.partitions }})
+          BASE_ARGS=(--category standard --speed "$SPEED" --partitions ${{ github.event.inputs.partitions }} --source "${{ github.event.inputs.source }}")
           if [ -n "${{ github.event.inputs.warmup_days }}" ]; then
             BASE_ARGS+=(--warmup-days "${{ github.event.inputs.warmup_days }}")
           fi
@@ -180,7 +188,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          BASE_ARGS=(--category "${{ matrix.variant }}" --partitions ${{ github.event.inputs.partitions }})
+          BASE_ARGS=(--category "${{ matrix.variant }}" --partitions ${{ github.event.inputs.partitions }} --source "${{ github.event.inputs.source }}")
           if [ "${{ github.event.inputs.speed }}" != "default" ]; then
             BASE_ARGS+=(--speed "${{ github.event.inputs.speed }}")
           fi

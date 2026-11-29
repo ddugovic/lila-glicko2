@@ -103,9 +103,10 @@ if __name__ == "__main__":
         help=f"all, variants, {', '.join([*CATEGORY_REPOS, *STANDARD_SPEEDS])}",
     )
     parser.add_argument("--speed", type=str, nargs="+", default=None, help=f"all, {', '.join(VALID_SPEEDS)}")
-    parser.add_argument("--partitions", type=str, nargs="+", default=["2018"])
+    parser.add_argument("--partitions", type=str, nargs="+", default=["2013"])
     parser.add_argument("--warmup-days", type=float, default=None)
     parser.add_argument("--summary", type=str, default=os.environ.get("GITHUB_STEP_SUMMARY"))
+    parser.add_argument("--source", type=str, choices=["lichess", "hf"], default="lichess", help="Data source (lichess or hf)")
     args = parser.parse_args()
 
     targets = resolve_targets(args.category, args.speed)
@@ -128,6 +129,7 @@ if __name__ == "__main__":
         end_date=None,
         refresh=False,
         hf_token=os.environ.get("HF_TOKEN"),
+        source=args.source,
     )
     for cat, speed in targets:
         if (cat, speed) in datasets:

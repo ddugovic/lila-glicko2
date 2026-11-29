@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import duckdb
 from huggingface_hub import HfApi, hf_hub_download
 
+from lichess_loader import prepare_datasets_from_lichess
 from partitions import CATEGORY_REPOS, make_label, resolve_partition_prefixes, speed_where_clause
 
 
@@ -55,7 +56,19 @@ def prepare_datasets(
     refresh: bool = False,
     hf_token: str | None = None,
     batch_size: int = 4,
+    source: str = "lichess",
 ) -> dict[tuple[str, str], tuple[str, str]]:
+    if source == "lichess":
+        return prepare_datasets_from_lichess(
+            targets=targets,
+            partitions=partitions,
+            part_tag=part_tag,
+            date_tag=date_tag,
+            start_date=start_date,
+            end_date=end_date,
+            refresh=refresh,
+        )
+
     """Groups (category, speed) targets by HF repo_id and downloads shards in bounded parallel batches."""
     ready: dict[tuple[str, str], tuple[str, str]] = {}
     by_repo: dict[str, list[tuple[str, str, str, str]]] = defaultdict(list)
