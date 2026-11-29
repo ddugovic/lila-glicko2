@@ -90,7 +90,9 @@ def optimize_color_advantage(
         est_lk_str = f"`{best_est_lk:.6f}d` ({int(elw):,} {int(eld):,} {int(ell):,})" if est_n > 0 else "—"
         rank_lk_str = f"`{best_rank_lk:.6f}d` ({int(rlw):,} {int(rld):,} {int(rll):,})" if rank_n > 0 else "—"
         with open(summary_path, "a", encoding="utf-8") as f:
-            f.write(f"| `{name}` | {all_wdl} | `{best_all:.6f}d` | {est_lk_str} | {rank_lk_str} | `{ll_zero:.6f}` -> `{ll_best:.6f}` | `{bs_zero:.6f}` -> `{bs_best:.6f}` |\n")
+            f.write(
+                f"| `{name}` | {all_wdl} | `{best_all:.6f}d` | {est_lk_str} | {rank_lk_str} | `{ll_zero:.6f}` -> `{ll_best:.6f}` | `{bs_zero:.6f}` -> `{bs_best:.6f}` |\n"
+            )
 
 
 if __name__ == "__main__":

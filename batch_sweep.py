@@ -42,7 +42,9 @@ def run_sweep(
     print(f"Loaded {len(scores):,} games ({n_players:,} players) in {time.perf_counter() - t0:.2f}s")
 
     warmup = int(np.searchsorted(days, days[0] + warmup_days)) if warmup_days is not None else min(500_000, len(scores) // 10)
-    print(f"Warmup: {warmup:,} games | Min idle: {min_idle_days:.2f}d | Rankable RD <= {rankable_rd:.0f} | White adv: +{white_adv_elo:.2f} Elo | Grid points: {len(grid)}")
+    print(
+        f"Warmup: {warmup:,} games | Min idle: {min_idle_days:.2f}d | Rankable RD <= {rankable_rd:.0f} | White adv: +{white_adv_elo:.2f} Elo | Grid points: {len(grid)}"
+    )
 
     t1 = time.perf_counter()
     metrics, counts = sweep_rating_periods(

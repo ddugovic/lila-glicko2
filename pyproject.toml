@@ -1,5 +1,5 @@
 [tool.ruff]
-line-length = 180
+line-length = 170
 target-version = "py311"
 
 [tool.ruff.lint]
