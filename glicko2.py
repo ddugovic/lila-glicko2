@@ -14,38 +14,37 @@ from glicko2_math import evaluate_rating_period
 def load_encoded_games(parquet_path: str):
     """Factorizes white/black usernames into contiguous 0-based int32 IDs inside DuckDB."""
     con = duckdb.connect()
-    con.execute("SET memory_limit = '10GB';")
+    con.execute("SET memory_limit = '6GB';")
     con.execute("SET temp_directory = '/tmp/duckdb_spill';")
-
-    con.execute(f"""
-        CREATE TEMP TABLE players AS
-        SELECT username, (ROW_NUMBER() OVER () - 1)::INTEGER AS id
-        FROM (
-            SELECT DISTINCT white AS username FROM '{parquet_path}'
-            UNION
-            SELECT DISTINCT black AS username FROM '{parquet_path}'
-        );
-    """)
-    (n_players,) = con.execute("SELECT COUNT(*) FROM players").fetchone()
-
-    encoded = con.execute(f"""
-        SELECT
-            pw.id AS white_id,
-            pb.id AS black_id,
-            g.score::DOUBLE AS score,
-            (g.timestamp::DOUBLE / 86400.0) AS day
-        FROM '{parquet_path}' g
-        JOIN players pw ON g.white = pw.username
-        JOIN players pb ON g.black = pb.username
-        ORDER BY g.timestamp ASC
-    """).fetchnumpy()
+    try:
+        encoded = con.execute(f"""
+            WITH players AS (
+                SELECT username, (ROW_NUMBER() OVER () - 1)::INTEGER AS id
+                FROM (
+                    SELECT DISTINCT white AS username FROM '{parquet_path}'
+                    UNION
+                    SELECT DISTINCT black AS username FROM '{parquet_path}'
+                )
+            )
+            SELECT
+                pw.id AS white_id,
+                pb.id AS black_id,
+                g.score::FLOAT AS score,
+                (g.timestamp::DOUBLE / 86400.0) AS day
+            FROM '{parquet_path}' g
+            JOIN players pw ON g.white = pw.username
+            JOIN players pb ON g.black = pb.username
+        """).fetchnumpy()
+        n_players = int(max(encoded["white_id"].max(), encoded["black_id"].max()) + 1)
+    finally:
+        con.close()
 
     return (
         encoded["white_id"],
         encoded["black_id"],
         encoded["score"],
         encoded["day"],
-        int(n_players),
+        n_players,
     )
 
 
