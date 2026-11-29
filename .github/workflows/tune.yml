@@ -43,14 +43,6 @@ on:
         description: "Years, months, or ranges (e.g. 2013..2016, 2024, or 2025-01..2025-06)"
         required: true
         default: "2018"
-      warmup_days:
-        description: "Optional warmup window in days (leave blank for default)"
-        required: false
-        default: ""
-      min_idle_days:
-        description: "Optional minimum idle gap in days before scoring (e.g., 1.0)"
-        required: false
-        default: "0"
       source:
         description: "Data source (database.lichess.org or Hugging Face)"
         required: true
@@ -59,6 +51,14 @@ on:
         options:
           - lichess
           - hf
+      warmup_days:
+        description: "Optional warmup window in days (leave blank for default)"
+        required: false
+        default: ""
+      min_idle_days:
+        description: "Optional minimum idle gap in days before scoring (e.g., 1.0)"
+        required: false
+        default: "0"
 
 env:
   PYTHONUNBUFFERED: "1"
@@ -97,11 +97,9 @@ jobs:
       - name: Prepare 2013 datasets from Lichess
         run: python3 lichess_loader.py --category all --partitions 2013
       - name: Run 2013 end-to-end test across all categories
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python3 tune_color_adv.py --category all --partitions 2013
-          python3 batch_sweep.py --category all --partitions 2013
+          python3 tune_color_adv.py --category all --partitions 2013 --source lichess
+          python3 batch_sweep.py --category all --partitions 2013 --source lichess
           python3 summarize_results.py
 
   tune-standard:
@@ -125,6 +123,12 @@ jobs:
         with:
           path: "**/__pycache__"
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
+      - name: Prepare datasets from Lichess
+        if: ${{ github.event.inputs.source == 'lichess' }}
+        run: |
+          SPEED="${{ github.event.inputs.speed }}"
+          if [ "$SPEED" = "default" ]; then SPEED="all"; fi
+          python3 lichess_loader.py --category standard --speed "$SPEED" --partitions ${{ github.event.inputs.partitions }}
       - name: Run Glicko-2 tuning for standard
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -185,6 +189,14 @@ jobs:
         with:
           path: "**/__pycache__"
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
+      - name: Prepare datasets from Lichess
+        if: ${{ github.event.inputs.source == 'lichess' && (github.event.inputs.category == 'all' || github.event.inputs.category == 'variants' || github.event.inputs.category == matrix.variant) }}
+        run: |
+          BASE_ARGS=(--category "${{ matrix.variant }}" --partitions ${{ github.event.inputs.partitions }})
+          if [ "${{ github.event.inputs.speed }}" != "default" ]; then
+            BASE_ARGS+=(--speed "${{ github.event.inputs.speed }}")
+          fi
+          python3 lichess_loader.py "${BASE_ARGS[@]}"
       - name: Run Glicko-2 tuning for ${{ matrix.variant }}
         if: ${{ github.event.inputs.category == 'all' || github.event.inputs.category == 'variants' || github.event.inputs.category == matrix.variant }}
         env:
