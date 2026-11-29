@@ -94,6 +94,8 @@ jobs:
         with:
           path: "**/__pycache__"
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
+      - name: Prepare 2013 datasets from Lichess
+        run: python3 lichess_loader.py --category all --partitions 2013
       - name: Run 2013 end-to-end test across all categories
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}

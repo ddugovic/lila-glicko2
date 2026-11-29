@@ -178,3 +178,30 @@ def prepare_datasets_from_lichess(
         con.close()
 
     return ready
+
+
+def main():
+    import argparse
+
+    from partitions import resolve_targets
+
+    parser = argparse.ArgumentParser(description="Prepare Glicko-2 Parquet datasets from database.lichess.org.")
+    parser.add_argument("--category", type=str, nargs="+", default=["all"])
+    parser.add_argument("--speed", type=str, nargs="+", default=None)
+    parser.add_argument("--partitions", type=str, nargs="+", default=["2013"])
+    parser.add_argument("--refresh", action="store_true")
+    args = parser.parse_args()
+
+    targets = resolve_targets(args.category, args.speed)
+    part_tag = "_".join(p.replace("..", "_to_") for p in args.partitions)
+    prepare_datasets_from_lichess(
+        targets=targets,
+        partitions=args.partitions,
+        part_tag=part_tag,
+        date_tag="",
+        refresh=args.refresh,
+    )
+
+
+if __name__ == "__main__":
+    main()
