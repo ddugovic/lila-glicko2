@@ -90,7 +90,7 @@ jobs:
           cache-dependency-path: "requirements.txt"
       - run: pip install -r requirements.txt
       - name: Cache Numba compiled kernels
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: "**/__pycache__"
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
@@ -119,7 +119,7 @@ jobs:
           cache-dependency-path: "requirements.txt"
       - run: pip install -r requirements.txt
       - name: Cache Numba compiled kernels
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: "**/__pycache__"
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
@@ -192,7 +192,7 @@ jobs:
           cache-dependency-path: "requirements.txt"
       - run: pip install -r requirements.txt
       - name: Cache Numba compiled kernels
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: "**/__pycache__"
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
