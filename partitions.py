@@ -1,3 +1,29 @@
+FIRST_AVAILABLE_MONTH: dict[str, str] = {
+    "standard": "2013-01",
+    "chess960": "2013-08",
+    "king-of-the-hill": "2014-07",
+    "three-check": "2014-07",
+    "antichess": "2014-12",
+    "atomic": "2015-01",
+    "horde": "2015-04",
+    "crazyhouse": "2016-01",
+    "racing-kings": "2016-01",
+    "ultrabullet": "2017-01",
+}
+
+
+def first_available_month(category: str, speed: str) -> str:
+    return max(
+        FIRST_AVAILABLE_MONTH.get(category, "2013-01"),
+        FIRST_AVAILABLE_MONTH.get(speed, "2013-01"),
+    )
+
+
+def filter_available_year_months(category: str, speed: str, year_months: list[str]) -> list[str]:
+    earliest = first_available_month(category, speed)
+    return [year_month for year_month in year_months if year_month >= earliest]
+
+
 CATEGORY_REPOS: dict[str, str] = {
     "standard": "Lichess/standard-chess-games",
     "antichess": "Lichess/antichess-chess-games",

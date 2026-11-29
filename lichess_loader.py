@@ -7,7 +7,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from partitions import expand_partitions, make_label
+from partitions import expand_partitions, filter_available_year_months, first_available_month, make_label
 from pgn_stream import iter_pgn_headers, lichess_db_url, parse_game_row
 
 CHUNK_SCHEMA = pa.schema(
@@ -24,14 +24,14 @@ CHUNK_SCHEMA = pa.schema(
 
 
 def _expand_year_months(partitions: list[str]) -> list[str]:
-    ym_list: list[str] = []
+    year_month_list: list[str] = []
     for token in expand_partitions(partitions):
         if len(token) == 4 and token.isdigit():
-            ym_list.extend(f"{token}-{m:02d}" for m in range(1, 13))
+            year_month_list.extend(f"{token}-{m:02d}" for m in range(1, 13))
         else:
             y, _, m = token.partition("-")
-            ym_list.append(f"{y}-{m.zfill(2)}")
-    return ym_list
+            year_month_list.append(f"{y}-{m.zfill(2)}")
+    return year_month_list
 
 
 def prepare_datasets_from_lichess(
@@ -45,13 +45,18 @@ def prepare_datasets_from_lichess(
     batch_size: int = 500_000,
 ) -> dict[tuple[str, str], tuple[str, str]]:
     """Streams .pgn.zst dumps from database.lichess.org into sorted ZSTD Parquet files."""
+    all_year_months = _expand_year_months(partitions)
     ready: dict[tuple[str, str], tuple[str, str]] = {}
-    by_cat: dict[str, list[tuple[str, str, str, str]]] = defaultdict(list)
+    by_cat: dict[str, list[tuple[str, str, str, str, list[str]]]] = defaultdict(list)
 
     for cat, speed in targets:
-        active_parts = [p for p in partitions if int(p[:4]) >= 2017] if speed == "ultrabullet" else partitions
-        if not active_parts:
-            print(f"[{cat}/{speed}] Skipping: UltraBullet did not exist before 2017.")
+        earliest = first_available_month(cat, speed)
+        active_months = [year_month for year_month in all_year_months if year_month >= earliest]
+        skipped_months = [year_month for year_month in all_year_months if year_month < earliest]
+        if skipped_months:
+            span = skipped_months[0] if len(skipped_months) == 1 else f"{skipped_months[0]}..{skipped_months[-1]}"
+            print(f"[{cat}/{speed}] Skipping {span} (first available: {earliest}).")
+        if not active_months:
             continue
         label = make_label(cat, speed, part_tag, date_tag)
         out_path = f"{label}_rd_tuning.parquet"
@@ -59,7 +64,7 @@ def prepare_datasets_from_lichess(
             print(f"Using cached Parquet file: {out_path}")
             ready[(cat, speed)] = (label, out_path)
             continue
-        by_cat[cat].append((cat, speed, label, out_path))
+        by_cat[cat].append((cat, speed, label, out_path, active_months))
 
     if not by_cat:
         return ready
@@ -71,23 +76,18 @@ def prepare_datasets_from_lichess(
 
     try:
         for cat, cat_targets in by_cat.items():
-            needed_parts: set[str] = set()
-            for _, speed, _, _ in cat_targets:
-                active = [p for p in partitions if int(p[:4]) >= 2017] if speed == "ultrabullet" else partitions
-                needed_parts.update(active)
-            year_months = _expand_year_months(sorted(needed_parts))
-
-            wanted_speeds = {speed for _, speed, _, _ in cat_targets}
+            needed_year_months = sorted({year_month for _, _, _, _, year_months in cat_targets for year_month in year_months})
+            wanted_speeds = {speed for _, speed, _, _, _ in cat_targets}
             include_realtime = "realtime" in wanted_speeds
-            desc = ", ".join(f"{c}/{s}" for c, s, _, _ in cat_targets)
-            print(f"Streaming {len(year_months)} month(s) from database.lichess.org for [{desc}]...")
+            desc = ", ".join(f"{c}/{s}" for c, s, _, _, _ in cat_targets)
+            print(f"Streaming {len(needed_year_months)} month(s) from database.lichess.org for [{desc}]...")
             t0 = time.perf_counter()
             parts_by_speed: dict[str, list[str]] = defaultdict(list)
 
             try:
-                for m_idx, ym in enumerate(year_months, 1):
-                    url = lichess_db_url(cat, ym)
-                    print(f"  [{m_idx}/{len(year_months)}] Streaming {cat} {ym}...")
+                for m_idx, year_month in enumerate(needed_year_months, 1):
+                    url = lichess_db_url(cat, year_month)
+                    print(f"  [{m_idx}/{len(needed_year_months)}] Streaming {cat} {year_month}...")
                     buffers: dict[str, list[list]] = {s: [[] for _ in range(7)] for s in wanted_speeds}
                     writers: dict[str, pq.ParquetWriter] = {}
 
@@ -122,7 +122,7 @@ def prepare_datasets_from_lichess(
                                 continue
                             game_speed = row[7]
                             matched: list[str] = []
-                            if game_speed in wanted_speeds and not (game_speed == "ultrabullet" and int(ym[:4]) < 2017):
+                            if game_speed in wanted_speeds and filter_available_year_months(cat, game_speed, [year_month]):
                                 matched.append(game_speed)
                             if include_realtime and game_speed != "correspondence":
                                 matched.append("realtime")
@@ -138,14 +138,14 @@ def prepare_datasets_from_lichess(
                             flush_speed(spd)
                     except urllib.error.HTTPError as exc:
                         if exc.code == 404:
-                            print(f"    Skipping {cat} {ym}: HTTP 404 (not available).")
+                            print(f"    Skipping {cat} {year_month}: HTTP 404 (not available).")
                         else:
                             raise
                     finally:
                         for w in writers.values():
                             w.close()
 
-                for _, speed, label, out_path in cat_targets:
+                for _, speed, label, out_path, _ in cat_targets:
                     plist = parts_by_speed[speed]
                     if not plist:
                         print(f"  Skipping {cat}/{speed}: 0 games matched.")
