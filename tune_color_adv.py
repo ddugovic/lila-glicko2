@@ -41,40 +41,46 @@ def optimize_color_advantage(
         warmup_games=warmup,
     )
 
+    cache: dict[float, tuple[float, float, float, float, tuple]] = {}
+
     def eval_adv(adv_elo: float):
-        (game_ll, game_brier, _, _, _, _, est_lk_ll, _, rank_lk_ll, *_), c = evaluate_rating_period(
-            white_ids,
-            black_ids,
-            scores,
-            days,
-            ref_rd_w,
-            ref_rd_b,
-            n_players,
-            est_target_n=est_n,
-            rank_target_n=rank_n,
-            rating_period_days=LILA_RATING_PERIOD_DAYS,
-            rankable_rd=rankable_rd,
-            white_adv_elo=adv_elo,
-            warmup_games=warmup,
-        )
-        return float(game_ll), float(game_brier), float(est_lk_ll), float(rank_lk_ll), c
+        key = round(float(adv_elo), 8)
+        if key not in cache:
+            (game_ll, game_brier, _, _, _, _, est_lk_ll, _, rank_lk_ll, *_), c = evaluate_rating_period(
+                white_ids,
+                black_ids,
+                scores,
+                days,
+                ref_rd_w,
+                ref_rd_b,
+                n_players,
+                est_target_n=est_n,
+                rank_target_n=rank_n,
+                rating_period_days=LILA_RATING_PERIOD_DAYS,
+                rankable_rd=rankable_rd,
+                white_adv_elo=key,
+                warmup_games=warmup,
+            )
+            cache[key] = (float(game_ll), float(game_brier), float(est_lk_ll), float(rank_lk_ll), c)
+        return cache[key]
 
     t0 = time.perf_counter()
     ll_zero, bs_zero, _, _, c_base = eval_adv(0.0)
     _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, elw, eld, ell, rlw, rld, rll = c_base
 
-    res_all = minimize_scalar(lambda x: _pick(eval_adv, 0, x), bounds=(-100.0, 200.0), method="bounded", options={"xatol": 1e-6})
+    res_all = minimize_scalar(lambda x: _pick(eval_adv, 0, x), bounds=(-30.0, 60.0), method="bounded", options={"xatol": 1e-4})
     best_all = float(res_all.x)
     ll_best, bs_best, *_ = eval_adv(best_all)
 
+    narrow_bounds = (best_all - 10.0, best_all + 10.0)
     best_est_lk = float("nan")
     if est_n > 0:
-        res_est_lk = minimize_scalar(lambda x: _pick(eval_adv, 2, x), bounds=(-100.0, 200.0), method="bounded", options={"xatol": 1e-6})
+        res_est_lk = minimize_scalar(lambda x: _pick(eval_adv, 2, x), bounds=narrow_bounds, method="bounded", options={"xatol": 1e-4})
         best_est_lk = float(res_est_lk.x)
 
     best_rank_lk = float("nan")
     if rank_n > 0:
-        res_rank_lk = minimize_scalar(lambda x: _pick(eval_adv, 3, x), bounds=(-100.0, 200.0), method="bounded", options={"xatol": 1e-6})
+        res_rank_lk = minimize_scalar(lambda x: _pick(eval_adv, 3, x), bounds=narrow_bounds, method="bounded", options={"xatol": 1e-4})
         best_rank_lk = float(res_rank_lk.x)
 
     elapsed = time.perf_counter() - t0
