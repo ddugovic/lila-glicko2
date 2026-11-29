@@ -6,10 +6,10 @@ from scipy.optimize import minimize_scalar
 
 from dataset_loader import prepare_datasets
 from glicko2 import load_encoded_games
-from glicko2_calc import LILA_RATING_PERIOD_DAYS, STANDARD_RANKABLE_RD, VARIANT_RANKABLE_RD
+from glicko2_calc import STANDARD_RANKABLE_RD, VARIANT_RANKABLE_RD
 from glicko2_cohorts import compute_reference_rds
 from glicko2_math import evaluate_rating_period
-from partitions import CATEGORY_REPOS, STANDARD_SPEEDS, VALID_SPEEDS, expand_partitions, resolve_targets
+from partitions import CATEGORY_REPOS, LILA_RATING_PERIOD_DAYS, STANDARD_SPEEDS, VALID_SPEEDS, expand_partitions, resolve_targets
 
 
 def _pick(eval_fn, idx: int, adv_elo: float) -> float:

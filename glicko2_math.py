@@ -7,7 +7,6 @@ from glicko2_calc import (
     GLICKO2_SCALE,
     INIT_RATING,
     INIT_VOL,
-    LILA_RATING_PERIOD_DAYS,
     MAX_RATING,
     MAX_RD,
     MIN_RATING,
@@ -20,6 +19,7 @@ from glicko2_calc import (
     update_player_m1,
 )
 from glicko2_cohorts import summarize_player_cohorts
+from partitions import LILA_RATING_PERIOD_DAYS
 
 
 @njit(fastmath=True, cache=True)

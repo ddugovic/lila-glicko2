@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 
-from glicko2_calc import LILA_RATING_PERIOD_DAYS
+from partitions import LILA_RATING_PERIOD_DAYS
 
 
 def delta_log_loss_to_elo(delta_ll: float) -> float:

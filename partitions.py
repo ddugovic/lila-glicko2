@@ -1,3 +1,5 @@
+LILA_RATING_PERIOD_DAYS = 1.0 / 0.21436  # ~4.66505 days
+
 FIRST_AVAILABLE_MONTH: dict[str, str] = {
     "standard": "2013-01",
     "chess960": "2013-08",

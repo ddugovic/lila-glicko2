@@ -12,10 +12,11 @@ from glicko2 import (
     load_encoded_games,
     sweep_rating_periods,
 )
-from glicko2_calc import LILA_RATING_PERIOD_DAYS, VARIANT_RANKABLE_RD
+from glicko2_calc import VARIANT_RANKABLE_RD
 from partitions import (
     CATEGORY_REPOS,
     COLOR_ADV_ELO,
+    LILA_RATING_PERIOD_DAYS,
     STANDARD_SPEEDS,
     VALID_SPEEDS,
     expand_partitions,

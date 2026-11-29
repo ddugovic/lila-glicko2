@@ -18,7 +18,6 @@ INIT_VOL = 0.09  # lila: defaultVolatility = 0.09d
 MAX_VOL = 0.1  # lila: maxVolatility = 0.1d
 TAU = 0.75  # lila system constant
 EPSILON = 1e-6
-LILA_RATING_PERIOD_DAYS = 1.0 / 0.21436  # ~4.66505 days
 
 
 @njit(fastmath=True, cache=True)
