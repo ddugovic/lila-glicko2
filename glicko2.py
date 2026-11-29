@@ -45,6 +45,7 @@ def load_encoded_games(parquet_path: str):
             FROM '{parquet_path}' g
             JOIN players pw ON g.white = pw.username
             JOIN players pb ON g.black = pb.username
+            ORDER BY g.timestamp ASC
         """).fetchnumpy()
         n_players = int(max(encoded["white_id"].max(), encoded["black_id"].max()) + 1)
     finally:
