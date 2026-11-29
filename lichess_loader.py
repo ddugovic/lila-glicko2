@@ -193,10 +193,12 @@ def main():
     args = parser.parse_args()
 
     targets = resolve_targets(args.category, args.speed)
-    part_tag = "_".join(p.replace("..", "_to_") for p in args.partitions)
+    partitions = expand_partitions(args.partitions)
+    first_part = next(iter(partitions))
+    part_tag = first_part if len(partitions) == 1 else f"{first_part}-to-{partitions[-1]}"
     prepare_datasets_from_lichess(
         targets=targets,
-        partitions=args.partitions,
+        partitions=partitions,
         part_tag=part_tag,
         date_tag="",
         refresh=args.refresh,
