@@ -1,3 +1,6 @@
+import math
+import time
+
 import duckdb
 import numpy as np
 from numba import get_num_threads, njit, prange
@@ -9,6 +12,14 @@ from glicko2_calc import (
 )
 from glicko2_cohorts import compute_reference_rds
 from glicko2_math import evaluate_rating_period
+
+
+def format_duration(seconds: float) -> str:
+    if seconds < 90.0:
+        return f"{seconds:.1f}s"
+    if seconds < 5400.0:
+        return f"{seconds / 60.0:.1f} min"
+    return f"{seconds / 3600.0:.2f} hr"
 
 
 def load_encoded_games(parquet_path: str):
@@ -106,8 +117,10 @@ def sweep_rating_periods(
     tau: float = TAU,
     warmup_games: int = 500_000,
     min_idle_days: float = 0.0,
+    contention_factor: float = 1.45,
 ):
     """Computes baseline reference RDs & target player cohort counts once, then sweeps in parallel."""
+    t_ref = time.perf_counter()
     ref_rd_w, ref_rd_b, est_target_n, rank_target_n = compute_reference_rds(
         white_ids,
         black_ids,
@@ -120,6 +133,12 @@ def sweep_rating_periods(
         warmup_games=warmup_games,
         min_idle_days=min_idle_days,
     )
+    ref_sec = time.perf_counter() - t_ref
+
+    waves = math.ceil(len(period_days_grid) / max(1, active_numba_threads()))
+    est_sweep_sec = ref_sec * waves * contention_factor
+    print(f"Reference RDs computed in {format_duration(ref_sec)} | Est. parallel sweep: ~{format_duration(est_sweep_sec)}")
+
     return _sweep_parallel(
         white_ids,
         black_ids,

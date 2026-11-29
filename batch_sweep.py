@@ -1,10 +1,10 @@
 import argparse
+import gc
 import os
 import time
 
 import numpy as np
 
-from benchmark import estimate_sweep_seconds, format_duration
 from dataset_loader import list_available_partitions, prepare_datasets
 from glicko2 import (
     STANDARD_RANKABLE_RD,
@@ -42,11 +42,7 @@ def run_sweep(
     print(f"Loaded {len(scores):,} games ({n_players:,} players) in {time.perf_counter() - t0:.2f}s")
 
     warmup = int(np.searchsorted(days, days[0] + warmup_days)) if warmup_days is not None else min(500_000, len(scores) // 10)
-    est_sec = estimate_sweep_seconds(white_ids, black_ids, scores, days, n_players, len(grid), rankable_rd)
-    print(
-        f"Warmup: {warmup:,} games | Min idle: {min_idle_days:.2f}d | Rankable RD <= {rankable_rd:.0f} "
-        f"| White adv: +{white_adv_elo:.2f} Elo | Est. sweep: ~{format_duration(est_sec)}"
-    )
+    print(f"Warmup: {warmup:,} games | Min idle: {min_idle_days:.2f}d | Rankable RD <= {rankable_rd:.0f} | White adv: +{white_adv_elo:.2f} Elo | Grid points: {len(grid)}")
 
     t1 = time.perf_counter()
     metrics, counts = sweep_rating_periods(
@@ -78,8 +74,11 @@ def run_sweep(
         top_k=top_k,
     )
 
+    del white_ids, black_ids, scores, days
+    gc.collect()
 
-if __name__ == "__main__":
+
+def main():
     parser = argparse.ArgumentParser(description="Download and stitch Lichess categories/speeds for Glicko-2 sweep.")
     parser.add_argument(
         "--category",
@@ -149,3 +148,7 @@ if __name__ == "__main__":
                 )
     except KeyboardInterrupt:
         print("\nInterrupted; keeping results from completed sweeps.")
+
+
+if __name__ == "__main__":
+    main()
