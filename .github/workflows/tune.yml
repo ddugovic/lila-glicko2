@@ -52,6 +52,9 @@ on:
         required: false
         default: "0"
 
+env:
+  PYTHONUNBUFFERED: "1"
+
 jobs:
   lint:
     runs-on: ubuntu-latest
