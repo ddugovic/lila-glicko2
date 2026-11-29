@@ -2,18 +2,26 @@ import argparse
 import os
 import time
 
+import numpy as np
 from scipy.optimize import minimize_scalar
 
 from dataset_loader import prepare_datasets
 from glicko2 import load_encoded_games
 from glicko2_calc import STANDARD_RANKABLE_RD, VARIANT_RANKABLE_RD
 from glicko2_cohorts import compute_reference_rds
-from glicko2_math import evaluate_rating_period
+from glicko2_math import evaluate_rating_period, sweep_color_advantages
 from partitions import CATEGORY_REPOS, LILA_RATING_PERIOD_DAYS, STANDARD_SPEEDS, VALID_SPEEDS, expand_partitions, resolve_targets
 
 
 def _pick(eval_fn, idx: int, adv_elo: float) -> float:
     return eval_fn(adv_elo)[idx]
+
+
+def _bracket_for_grid(grid: np.ndarray, losses: np.ndarray) -> tuple[float, float]:
+    best_i = int(np.nanargmin(losses))
+    lo = float(grid[max(0, best_i - 1)])
+    hi = float(grid[min(len(grid) - 1, best_i + 1)])
+    return lo, hi
 
 
 def optimize_color_advantage(
@@ -24,7 +32,7 @@ def optimize_color_advantage(
     summary_path: str | None = None,
 ):
     white_ids, black_ids, scores, days, n_players = load_encoded_games(parquet_path)
-    warmup = int(days.searchsorted(days + warmup_days)) if warmup_days is not None else min(500_000, len(scores) // 10)
+    warmup = int(days.searchsorted(days[0] + warmup_days)) if warmup_days is not None else min(500_000, len(scores) // 10)
     eval_scores = scores[warmup:]
     w_all = int((eval_scores == 1.0).sum())
     d_all = int((eval_scores == 0.5).sum())
@@ -68,19 +76,49 @@ def optimize_color_advantage(
     ll_zero, bs_zero, _, _, c_base = eval_adv(0.0)
     _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, elw, eld, ell, rlw, rld, rll = c_base
 
-    res_all = minimize_scalar(lambda x: _pick(eval_adv, 0, x), bounds=(-30.0, 60.0), method="bounded", options={"xatol": 1e-4})
+    adv_grid = np.array([-15.0, -5.0, 0.0, 5.0, 10.0, 15.0, 25.0, 40.0], dtype=np.float64)
+    g_ll, _, g_est_ll, g_rank_ll = sweep_color_advantages(
+        white_ids,
+        black_ids,
+        scores,
+        days,
+        ref_rd_w,
+        ref_rd_b,
+        n_players,
+        est_target_n=est_n,
+        rank_target_n=rank_n,
+        adv_grid=adv_grid,
+        rankable_rd=rankable_rd,
+        warmup_games=warmup,
+    )
+
+    res_all = minimize_scalar(
+        lambda x: _pick(eval_adv, 0, x),
+        bounds=_bracket_for_grid(adv_grid, g_ll),
+        method="bounded",
+        options={"xatol": 1e-4},
+    )
     best_all = float(res_all.x)
     ll_best, bs_best, *_ = eval_adv(best_all)
 
-    narrow_bounds = (best_all - 10.0, best_all + 10.0)
     best_est_lk = float("nan")
     if est_n > 0:
-        res_est_lk = minimize_scalar(lambda x: _pick(eval_adv, 2, x), bounds=narrow_bounds, method="bounded", options={"xatol": 1e-4})
+        res_est_lk = minimize_scalar(
+            lambda x: _pick(eval_adv, 2, x),
+            bounds=_bracket_for_grid(adv_grid, g_est_ll),
+            method="bounded",
+            options={"xatol": 1e-4},
+        )
         best_est_lk = float(res_est_lk.x)
 
     best_rank_lk = float("nan")
     if rank_n > 0:
-        res_rank_lk = minimize_scalar(lambda x: _pick(eval_adv, 3, x), bounds=narrow_bounds, method="bounded", options={"xatol": 1e-4})
+        res_rank_lk = minimize_scalar(
+            lambda x: _pick(eval_adv, 3, x),
+            bounds=_bracket_for_grid(adv_grid, g_rank_ll),
+            method="bounded",
+            options={"xatol": 1e-4},
+        )
         best_rank_lk = float(res_rank_lk.x)
 
     elapsed = time.perf_counter() - t0

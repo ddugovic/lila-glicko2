@@ -1,7 +1,7 @@
 import math
 
 import numpy as np
-from numba import njit
+from numba import njit, prange
 
 from glicko2_calc import (
     GLICKO2_SCALE,
@@ -136,3 +136,49 @@ def evaluate_rating_period(
         rating_period_days,
         eval_span,
     )
+
+
+@njit(parallel=True, cache=True)
+def sweep_color_advantages(
+    white_ids: np.ndarray,
+    black_ids: np.ndarray,
+    scores: np.ndarray,
+    days: np.ndarray,
+    ref_rd_w: np.ndarray,
+    ref_rd_b: np.ndarray,
+    n_players: int,
+    est_target_n: int,
+    rank_target_n: int,
+    adv_grid: np.ndarray,
+    rankable_rd: float = STANDARD_RANKABLE_RD,
+    warmup_games: int = 500_000,
+):
+    """Evaluate a 1D grid of white_adv_elo values in parallel across CPU cores."""
+    n_pts = len(adv_grid)
+    game_ll = np.empty(n_pts, dtype=np.float64)
+    game_bs = np.empty(n_pts, dtype=np.float64)
+    est_lk_ll = np.empty(n_pts, dtype=np.float64)
+    rank_lk_ll = np.empty(n_pts, dtype=np.float64)
+
+    for idx in prange(n_pts):
+        m, _ = evaluate_rating_period(
+            white_ids,
+            black_ids,
+            scores,
+            days,
+            ref_rd_w,
+            ref_rd_b,
+            n_players,
+            est_target_n=est_target_n,
+            rank_target_n=rank_target_n,
+            rating_period_days=LILA_RATING_PERIOD_DAYS,
+            rankable_rd=rankable_rd,
+            white_adv_elo=float(adv_grid[idx]),
+            warmup_games=warmup_games,
+        )
+        game_ll[idx] = m[0]
+        game_bs[idx] = m[1]
+        est_lk_ll[idx] = m[6]
+        rank_lk_ll[idx] = m[8]
+
+    return game_ll, game_bs, est_lk_ll, rank_lk_ll
