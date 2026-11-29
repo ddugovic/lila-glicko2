@@ -155,23 +155,30 @@ jobs:
           path: "*_sweep.csv"
           if-no-files-found: ignore
 
-  tune-variant:
+  prepare-matrix:
     needs: lint
     if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.category != 'standard' }}
+    runs-on: ubuntu-slim
+    outputs:
+      variants: ${{ steps.set-matrix.outputs.variants }}
+    steps:
+      - id: set-matrix
+        run: |
+          CAT="${{ github.event.inputs.category }}"
+          if [ "$CAT" = "all" ] || [ "$CAT" = "variants" ]; then
+            echo 'variants=["antichess","atomic","chess960","crazyhouse","horde","king-of-the-hill","racing-kings","three-check"]' >> "$GITHUB_OUTPUT"
+          else
+            echo "variants=[\"$CAT\"]" >> "$GITHUB_OUTPUT"
+          fi
+
+  tune-variant:
+    needs: prepare-matrix
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       max-parallel: 4
       matrix:
-        variant:
-          - antichess
-          - atomic
-          - chess960
-          - crazyhouse
-          - horde
-          - king-of-the-hill
-          - racing-kings
-          - three-check
+        variant: ${{ fromJSON(needs.prepare-matrix.outputs.variants) }}
     steps:
       - name: Free up disk space
         run: |
@@ -190,7 +197,7 @@ jobs:
           path: "**/__pycache__"
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
       - name: Prepare datasets from Lichess
-        if: ${{ github.event.inputs.source == 'lichess' && (github.event.inputs.category == 'all' || github.event.inputs.category == 'variants' || github.event.inputs.category == matrix.variant) }}
+        if: ${{ github.event.inputs.source == 'lichess' }}
         run: |
           BASE_ARGS=(--category "${{ matrix.variant }}" --partitions ${{ github.event.inputs.partitions }})
           if [ "${{ github.event.inputs.speed }}" != "default" ]; then
@@ -198,7 +205,6 @@ jobs:
           fi
           python3 lichess_loader.py "${BASE_ARGS[@]}"
       - name: Run Glicko-2 tuning for ${{ matrix.variant }}
-        if: ${{ github.event.inputs.category == 'all' || github.event.inputs.category == 'variants' || github.event.inputs.category == matrix.variant }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
