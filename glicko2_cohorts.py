@@ -18,13 +18,15 @@ from glicko2_calc import (
 )
 from partitions import LILA_RATING_PERIOD_DAYS
 
+INV_SECONDS_PER_DAY = 1.0 / 86400.0
+
 
 @njit(fastmath=True, cache=True)
 def compute_reference_rds(
     white_ids: np.ndarray,
     black_ids: np.ndarray,
     scores: np.ndarray,
-    days: np.ndarray,
+    timestamps: np.ndarray,
     n_players: int,
     rankable_rd: float = STANDARD_RANKABLE_RD,
     white_adv_elo: float = STANDARD_COLOR_ADV_ELO,
@@ -43,26 +45,26 @@ def compute_reference_rds(
     min_phi = MIN_RD / GLICKO2_SCALE
     white_adv_mu = white_adv_elo / GLICKO2_SCALE
 
-    mus = np.zeros(n_players, dtype=np.float64)
-    phis = np.full(n_players, max_phi, dtype=np.float64)
-    sigmas = np.full(n_players, INIT_VOL, dtype=np.float64)
-    last_played = np.full(n_players, -1.0, dtype=np.float64)
+    mus = np.zeros(n_players, dtype=np.float32)
+    phis = np.full(n_players, max_phi, dtype=np.float32)
+    sigmas = np.full(n_players, INIT_VOL, dtype=np.float32)
+    last_played = np.full(n_players, -1, dtype=np.int32)
 
-    ref_min_rd = np.full(n_players, 1e9, dtype=np.float64)
+    ref_min_rd = np.full(n_players, 1e9, dtype=np.float32)
     eval_cnt = np.zeros(n_players, dtype=np.int32)
 
     for i in range(n_games):
-        w, b, s_w, t = white_ids[i], black_ids[i], scores[i], days[i]
-        dt_w = (t - last_played[w]) if last_played[w] >= 0.0 else -1.0
-        dt_b = (t - last_played[b]) if last_played[b] >= 0.0 else -1.0
+        w, b, s_w, t = white_ids[i], black_ids[i], scores[i], timestamps[i]
+        dt_w = float(t - last_played[w]) * INV_SECONDS_PER_DAY if last_played[w] >= 0 else -1.0
+        dt_b = float(t - last_played[b]) * INV_SECONDS_PER_DAY if last_played[b] >= 0 else -1.0
 
-        phi_star_w = age_phi(phis[w], sigmas[w], dt_w, LILA_RATING_PERIOD_DAYS, max_phi) if dt_w >= 0.0 else max_phi
-        phi_star_b = age_phi(phis[b], sigmas[b], dt_b, LILA_RATING_PERIOD_DAYS, max_phi) if dt_b >= 0.0 else max_phi
+        phi_star_w = age_phi(float(phis[w]), float(sigmas[w]), dt_w, LILA_RATING_PERIOD_DAYS, max_phi) if dt_w >= 0.0 else max_phi
+        phi_star_b = age_phi(float(phis[b]), float(sigmas[b]), dt_b, LILA_RATING_PERIOD_DAYS, max_phi) if dt_b >= 0.0 else max_phi
 
-        rd_w = phi_star_w * GLICKO2_SCALE
-        rd_b = phi_star_b * GLICKO2_SCALE
-        ref_rd_w[i] = np.float32(rd_w)
-        ref_rd_b[i] = np.float32(rd_b)
+        rd_w = np.float32(phi_star_w * GLICKO2_SCALE)
+        rd_b = np.float32(phi_star_b * GLICKO2_SCALE)
+        ref_rd_w[i] = rd_w
+        ref_rd_b[i] = rd_b
 
         if i >= warmup_games:
             qualifies = True if min_idle_days <= 0.0 else ((dt_w >= min_idle_days) or (dt_b >= min_idle_days))
@@ -74,15 +76,19 @@ def compute_reference_rds(
                 if rd_b < ref_min_rd[b]:
                     ref_min_rd[b] = rd_b
 
-        mus[w], phis[w], sigmas[w] = update_player_m1(mus[w], phi_star_w, sigmas[w], mus[b] - white_adv_mu, phi_star_b, s_w, tau, min_phi, min_mu, max_mu)
-        mus[b], phis[b], sigmas[b] = update_player_m1(mus[b], phi_star_b, sigmas[b], mus[w] + white_adv_mu, phi_star_w, 1.0 - s_w, tau, min_phi, min_mu, max_mu)
+        nw_mu, nw_phi, nw_sig = update_player_m1(float(mus[w]), phi_star_w, float(sigmas[w]), float(mus[b]) - white_adv_mu, phi_star_b, s_w, tau, min_phi, min_mu, max_mu)
+        nb_mu, nb_phi, nb_sig = update_player_m1(
+            float(mus[b]), phi_star_b, float(sigmas[b]), float(mus[w]) + white_adv_mu, phi_star_w, 1.0 - s_w, tau, min_phi, min_mu, max_mu
+        )
+        mus[w], phis[w], sigmas[w] = np.float32(nw_mu), np.float32(nw_phi), np.float32(nw_sig)
+        mus[b], phis[b], sigmas[b] = np.float32(nb_mu), np.float32(nb_phi), np.float32(nb_sig)
         last_played[w], last_played[b] = t, t
 
     est_target_n = 0
     rank_target_n = 0
     for u in range(n_players):
         if eval_cnt[u] > 0:
-            m_rd = ref_min_rd[u]
+            m_rd = float(ref_min_rd[u])
             if m_rd < PROVISIONAL_RD:
                 est_target_n += 1
                 if m_rd <= rankable_rd:
@@ -107,7 +113,7 @@ def _write_both_in_cohort_wdl(
     white_ids: np.ndarray,
     black_ids: np.ndarray,
     scores: np.ndarray,
-    days: np.ndarray,
+    timestamps: np.ndarray,
     n_players: int,
     warmup_games: int,
     min_idle_days: float,
@@ -116,16 +122,16 @@ def _write_both_in_cohort_wdl(
     in_est_lk: np.ndarray,
     in_rank_lk: np.ndarray,
 ):
-    last_played = np.full(n_players, -1.0, dtype=np.float64)
+    last_played = np.full(n_players, -1, dtype=np.int32)
     ew = ed = el = 0
     rw = rd = rl = 0
     elw = eld = ell = 0
     rlw = rld = rll = 0
 
     for i in range(len(scores)):
-        w, b, s_w, t = white_ids[i], black_ids[i], scores[i], days[i]
-        dt_w = (t - last_played[w]) if last_played[w] >= 0.0 else -1.0
-        dt_b = (t - last_played[b]) if last_played[b] >= 0.0 else -1.0
+        w, b, s_w, t = white_ids[i], black_ids[i], scores[i], timestamps[i]
+        dt_w = float(t - last_played[w]) * INV_SECONDS_PER_DAY if last_played[w] >= 0 else -1.0
+        dt_b = float(t - last_played[b]) * INV_SECONDS_PER_DAY if last_played[b] >= 0 else -1.0
 
         if i >= warmup_games:
             qualifies = True if min_idle_days <= 0.0 else ((dt_w >= min_idle_days) or (dt_b >= min_idle_days))
@@ -170,7 +176,7 @@ def summarize_player_cohorts(
     white_ids: np.ndarray,
     black_ids: np.ndarray,
     scores: np.ndarray,
-    days: np.ndarray,
+    timestamps: np.ndarray,
     warmup_games: int,
     min_idle_days: float,
     all_ll_sum: np.ndarray,
@@ -203,8 +209,8 @@ def summarize_player_cohorts(
     act_uids = np.empty(n_act, dtype=np.int32)
     p_ll = np.empty(n_act, dtype=np.float64)
     p_bs = np.empty(n_act, dtype=np.float64)
-    p_cand_rd = np.empty(n_act, dtype=np.float64)
-    p_ref_rd = np.empty(n_act, dtype=np.float64)
+    p_cand_rd = np.empty(n_act, dtype=np.float32)
+    p_ref_rd = np.empty(n_act, dtype=np.float32)
     p_gpp = np.empty(n_act, dtype=np.float64)
 
     span = eval_span_days if eval_span_days > 1e-6 else 1.0
@@ -249,30 +255,31 @@ def summarize_player_cohorts(
         _write_gpp_quartiles(out_m, 15, p_gpp[rank_idx])
         in_rank_top[act_uids[rank_idx]] = True
 
-    lk_est_mask = p_ref_rd < PROVISIONAL_RD
-    if int(np.sum(lk_est_mask)) > 0:
+    ref_order = np.argsort(p_ref_rd)
+    if n_est > 0:
+        est_lk_idx = ref_order[:n_est]
         m_off, c_off = 6, 4
-        out_m[m_off] = float(np.mean(p_ll[lk_est_mask]))
-        out_m[m_off + 1] = float(np.mean(p_bs[lk_est_mask]))
-        out_c[c_off] = int(np.sum(lk_est_mask))
-        _write_gpp_quartiles(out_m, 18, p_gpp[lk_est_mask])
-        in_est_lk[act_uids[lk_est_mask]] = True
+        out_m[m_off] = float(np.mean(p_ll[est_lk_idx]))
+        out_m[m_off + 1] = float(np.mean(p_bs[est_lk_idx]))
+        out_c[c_off] = n_est
+        _write_gpp_quartiles(out_m, 18, p_gpp[est_lk_idx])
+        in_est_lk[act_uids[est_lk_idx]] = True
 
-    lk_rank_mask = p_ref_rd <= rankable_rd
-    if int(np.sum(lk_rank_mask)) > 0:
+    if n_rank > 0:
+        rank_lk_idx = ref_order[:n_rank]
         m_off, c_off = 8, 5
-        out_m[m_off] = float(np.mean(p_ll[lk_rank_mask]))
-        out_m[m_off + 1] = float(np.mean(p_bs[lk_rank_mask]))
-        out_c[c_off] = int(np.sum(lk_rank_mask))
-        _write_gpp_quartiles(out_m, 21, p_gpp[lk_rank_mask])
-        in_rank_lk[act_uids[lk_rank_mask]] = True
+        out_m[m_off] = float(np.mean(p_ll[rank_lk_idx]))
+        out_m[m_off + 1] = float(np.mean(p_bs[rank_lk_idx]))
+        out_c[c_off] = n_rank
+        _write_gpp_quartiles(out_m, 21, p_gpp[rank_lk_idx])
+        in_rank_lk[act_uids[rank_lk_idx]] = True
 
     _write_both_in_cohort_wdl(
         out_c,
         white_ids,
         black_ids,
         scores,
-        days,
+        timestamps,
         n_players,
         warmup_games,
         min_idle_days,

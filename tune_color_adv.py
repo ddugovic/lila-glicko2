@@ -31,8 +31,8 @@ def optimize_color_advantage(
     warmup_days: float | None = None,
     summary_path: str | None = None,
 ):
-    white_ids, black_ids, scores, days, n_players = load_encoded_games(parquet_path)
-    warmup = int(days.searchsorted(days[0] + warmup_days)) if warmup_days is not None else min(500_000, len(scores) // 10)
+    white_ids, black_ids, scores, timestamps, n_players = load_encoded_games(parquet_path)
+    warmup = int(timestamps.searchsorted(int(timestamps[0]) + int(round(warmup_days * 86400.0)))) if warmup_days is not None else min(500_000, len(scores) // 10)
     eval_scores = scores[warmup:]
     w_all = int((eval_scores == 1.0).sum())
     d_all = int((eval_scores == 0.5).sum())
@@ -42,7 +42,7 @@ def optimize_color_advantage(
         white_ids,
         black_ids,
         scores,
-        days,
+        timestamps,
         n_players,
         rankable_rd=rankable_rd,
         white_adv_elo=0.0,
@@ -58,7 +58,7 @@ def optimize_color_advantage(
                 white_ids,
                 black_ids,
                 scores,
-                days,
+                timestamps,
                 ref_rd_w,
                 ref_rd_b,
                 n_players,
@@ -81,7 +81,7 @@ def optimize_color_advantage(
         white_ids,
         black_ids,
         scores,
-        days,
+        timestamps,
         ref_rd_w,
         ref_rd_b,
         n_players,

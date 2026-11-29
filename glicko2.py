@@ -46,7 +46,7 @@ def load_encoded_games(parquet_path: str):
                 pw.id AS white_id,
                 pb.id AS black_id,
                 g.score::FLOAT AS score,
-                (g.timestamp::DOUBLE / 86400.0) AS day
+                g.timestamp::INTEGER AS timestamp
             FROM '{parquet_path}' g
             JOIN players pw ON g.white = pw.username
             JOIN players pb ON g.black = pb.username
@@ -59,7 +59,7 @@ def load_encoded_games(parquet_path: str):
         encoded["white_id"],
         encoded["black_id"],
         encoded["score"],
-        encoded["day"],
+        encoded["timestamp"],
         int(n_players),
     )
 

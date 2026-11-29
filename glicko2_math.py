@@ -21,13 +21,15 @@ from glicko2_calc import (
 from glicko2_cohorts import summarize_player_cohorts
 from partitions import LILA_RATING_PERIOD_DAYS
 
+INV_SECONDS_PER_DAY = 1.0 / 86400.0
+
 
 @njit(fastmath=True, cache=True)
 def evaluate_rating_period(
     white_ids: np.ndarray,
     black_ids: np.ndarray,
     scores: np.ndarray,
-    days: np.ndarray,
+    timestamps: np.ndarray,
     ref_rd_w: np.ndarray,
     ref_rd_b: np.ndarray,
     n_players: int,
@@ -50,35 +52,35 @@ def evaluate_rating_period(
     mus = np.zeros(n_players, dtype=np.float32)
     phis = np.full(n_players, max_phi, dtype=np.float32)
     sigmas = np.full(n_players, INIT_VOL, dtype=np.float32)
-    last_played = np.full(n_players, -1.0, dtype=np.float64)
+    last_played = np.full(n_players, -1, dtype=np.int32)
 
     all_ll_sum = np.zeros(n_players, dtype=np.float64)
     all_bs_sum = np.zeros(n_players, dtype=np.float64)
     all_cnt = np.zeros(n_players, dtype=np.int32)
-    cand_min_rd = np.full(n_players, 1e9, dtype=np.float64)
-    ref_min_rd = np.full(n_players, 1e9, dtype=np.float64)
+    cand_min_rd = np.full(n_players, 1e9, dtype=np.float32)
+    ref_min_rd = np.full(n_players, 1e9, dtype=np.float32)
 
     total_log_loss, total_brier, eval_count = 0.0, 0.0, 0
-    first_eval_day = -1.0
-    last_eval_day = -1.0
+    first_eval_ts = -1
+    last_eval_ts = -1
 
     for i in range(len(scores)):
-        w, b, s_w, t = white_ids[i], black_ids[i], scores[i], days[i]
-        dt_w = (t - last_played[w]) if last_played[w] >= 0.0 else -1.0
-        dt_b = (t - last_played[b]) if last_played[b] >= 0.0 else -1.0
+        w, b, s_w, t = white_ids[i], black_ids[i], scores[i], timestamps[i]
+        dt_w = float(t - last_played[w]) * INV_SECONDS_PER_DAY if last_played[w] >= 0 else -1.0
+        dt_b = float(t - last_played[b]) * INV_SECONDS_PER_DAY if last_played[b] >= 0 else -1.0
 
-        phi_star_w = age_phi(phis[w], sigmas[w], dt_w, rating_period_days, max_phi) if dt_w >= 0.0 else max_phi
-        phi_star_b = age_phi(phis[b], sigmas[b], dt_b, rating_period_days, max_phi) if dt_b >= 0.0 else max_phi
+        phi_star_w = age_phi(float(phis[w]), float(sigmas[w]), dt_w, rating_period_days, max_phi) if dt_w >= 0.0 else max_phi
+        phi_star_b = age_phi(float(phis[b]), float(sigmas[b]), dt_b, rating_period_days, max_phi) if dt_b >= 0.0 else max_phi
 
         phi_comb = math.sqrt(phi_star_w * phi_star_w + phi_star_b * phi_star_b)
-        e_pred = expected_score(mus[w] + white_adv_mu, mus[b], phi_comb)
+        e_pred = expected_score(float(mus[w]) + white_adv_mu, float(mus[b]), phi_comb)
 
         if i >= warmup_games:
             qualifies = True if min_idle_days <= 0.0 else ((dt_w >= min_idle_days) or (dt_b >= min_idle_days))
             if qualifies:
-                if first_eval_day < 0.0:
-                    first_eval_day = t
-                last_eval_day = t
+                if first_eval_ts < 0:
+                    first_eval_ts = int(t)
+                last_eval_ts = int(t)
 
                 p = min(max(e_pred, 1e-12), 1.0 - 1e-12)
                 g_ll = -(s_w * math.log(p) + (1.0 - s_w) * math.log(1.0 - p))
@@ -89,10 +91,10 @@ def evaluate_rating_period(
                 total_brier += g_bs
                 eval_count += 1
 
-                rd_w = phi_star_w * GLICKO2_SCALE
-                rd_b = phi_star_b * GLICKO2_SCALE
-                fix_w = float(ref_rd_w[i])
-                fix_b = float(ref_rd_b[i])
+                rd_w = np.float32(phi_star_w * GLICKO2_SCALE)
+                rd_b = np.float32(phi_star_b * GLICKO2_SCALE)
+                fix_w = ref_rd_w[i]
+                fix_b = ref_rd_b[i]
 
                 all_ll_sum[w] += g_ll
                 all_bs_sum[w] += g_bs
@@ -111,17 +113,19 @@ def evaluate_rating_period(
                     ref_min_rd[b] = fix_b
 
         nw_mu, nw_phi, nw_sig = update_player_m1(float(mus[w]), phi_star_w, float(sigmas[w]), float(mus[b]) - white_adv_mu, phi_star_b, s_w, tau, min_phi, min_mu, max_mu)
-        nb_mu, nb_phi, nb_sig = update_player_m1(float(mus[b]), phi_star_b, float(sigmas[b]), float(mus[w]) + white_adv_mu, phi_star_w, 1.0 - s_w, tau, min_phi, min_mu, max_mu)
+        nb_mu, nb_phi, nb_sig = update_player_m1(
+            float(mus[b]), phi_star_b, float(sigmas[b]), float(mus[w]) + white_adv_mu, phi_star_w, 1.0 - s_w, tau, min_phi, min_mu, max_mu
+        )
         mus[w], phis[w], sigmas[w] = np.float32(nw_mu), np.float32(nw_phi), np.float32(nw_sig)
         mus[b], phis[b], sigmas[b] = np.float32(nb_mu), np.float32(nb_phi), np.float32(nb_sig)
         last_played[w], last_played[b] = t, t
 
-    eval_span = (last_eval_day - first_eval_day) if first_eval_day >= 0.0 else 1.0
+    eval_span = float(last_eval_ts - first_eval_ts) * INV_SECONDS_PER_DAY if first_eval_ts >= 0 else 1.0
     return summarize_player_cohorts(
         white_ids,
         black_ids,
         scores,
-        days,
+        timestamps,
         warmup_games,
         min_idle_days,
         all_ll_sum,
@@ -145,7 +149,7 @@ def sweep_color_advantages(
     white_ids: np.ndarray,
     black_ids: np.ndarray,
     scores: np.ndarray,
-    days: np.ndarray,
+    timestamps: np.ndarray,
     ref_rd_w: np.ndarray,
     ref_rd_b: np.ndarray,
     n_players: int,
@@ -167,7 +171,7 @@ def sweep_color_advantages(
             white_ids,
             black_ids,
             scores,
-            days,
+            timestamps,
             ref_rd_w,
             ref_rd_b,
             n_players,

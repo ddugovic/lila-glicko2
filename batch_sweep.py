@@ -39,10 +39,10 @@ def run_sweep(
 ):
     print(f"\n=== Dataset: {name} ({path}) ===")
     t0 = time.perf_counter()
-    white_ids, black_ids, scores, days, n_players = load_encoded_games(path)
+    white_ids, black_ids, scores, timestamps, n_players = load_encoded_games(path)
     print(f"Loaded {len(scores):,} games ({n_players:,} players) in {time.perf_counter() - t0:.2f}s")
 
-    warmup = int(np.searchsorted(days, days[0] + warmup_days)) if warmup_days is not None else min(500_000, len(scores) // 10)
+    warmup = int(np.searchsorted(timestamps, int(timestamps[0]) + int(round(warmup_days * 86400.0)))) if warmup_days is not None else min(500_000, len(scores) // 10)
     print(
         f"Warmup: {warmup:,} games | Min idle: {min_idle_days:.2f}d | Rankable RD <= {rankable_rd:.0f} | White adv: +{white_adv_elo:.2f} Elo | Grid points: {len(grid)}"
     )
@@ -52,7 +52,7 @@ def run_sweep(
         white_ids,
         black_ids,
         scores,
-        days,
+        timestamps,
         n_players,
         grid,
         rankable_rd=rankable_rd,
@@ -77,7 +77,7 @@ def run_sweep(
         top_k=top_k,
     )
 
-    del white_ids, black_ids, scores, days
+    del white_ids, black_ids, scores, timestamps
     gc.collect()
 
 
