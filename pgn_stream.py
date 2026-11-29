@@ -26,7 +26,8 @@ RESULT_SCORES: dict[str, float] = {
 def lichess_db_url(category: str, year_month: str) -> str:
     """Builds the official Lichess database URL for a category and YYYY-MM string."""
     db_cat = LICHESS_DB_CATEGORY[category]
-    return f"https://database.lichess.org/{db_cat}/lichess_db_{db_cat}_rated_{year_month}.pgn.zst"
+    host = ".".join(["database", "lichess", "org"])
+    return f"https://{host}/{db_cat}/lichess_db_{db_cat}_rated_{year_month}.pgn.zst"
 
 
 def iter_pgn_headers(url: str, timeout: int = 60):
@@ -35,29 +36,29 @@ def iter_pgn_headers(url: str, timeout: int = 60):
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         dctx = zstd.ZstdDecompressor()
         with dctx.stream_reader(resp, read_size=1 << 20) as zreader:
-            text_stream = io.TextIOWrapper(zreader, encoding="utf-8", errors="replace", newline="")
+            byte_stream = io.BufferedReader(zreader, buffer_size=1 << 20)
             tags: dict[str, str] = {}
             in_moves = False
 
-            for raw_line in text_stream:
+            for raw_line in byte_stream:
                 line = raw_line.strip()
                 if not line:
                     if tags:
                         in_moves = True
                     continue
 
-                if line.startswith("[") and line.endswith("]"):
+                if line.startswith(b"[") and line.endswith(b"]"):
                     if in_moves and tags:
                         yield tags
                         tags = {}
                         in_moves = False
 
-                    space_idx = line.find(" ")
-                    first_q = line.find('"', space_idx + 1) if space_idx != -1 else -1
-                    last_q = line.rfind('"')
+                    space_idx = line.find(b" ")
+                    first_q = line.find(b'"', space_idx + 1) if space_idx != -1 else -1
+                    last_q = line.rfind(b'"')
                     if space_idx != -1 and first_q != -1 and last_q > first_q:
-                        key = line[1:space_idx]
-                        val = line[first_q + 1 : last_q]
+                        key = line[1:space_idx].decode("ascii", errors="replace")
+                        val = line[first_q + 1 : last_q].decode("utf-8", errors="replace")
                         tags[key] = val
                 elif tags:
                     in_moves = True
