@@ -228,7 +228,7 @@ jobs:
   summarize:
     needs: [tune-standard, tune-variant]
     if: ${{ github.event_name == 'workflow_dispatch' && always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -236,7 +236,7 @@ jobs:
           python-version: "3.11"
           cache: "pip"
           cache-dependency-path: "requirements.txt"
-      - run: pip install -r requirements.txt
+      - run: pip install numpy pandas
       - uses: actions/download-artifact@v7
         with:
           pattern: sweep-*
