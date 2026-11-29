@@ -146,6 +146,8 @@ def main():
                     summary_path=args.summary,
                     csv_path=f"{label}_sweep.csv",
                 )
+                if os.environ.get("CI") == "true" and os.path.exists(parquet_path):
+                    os.remove(parquet_path)
     except KeyboardInterrupt:
         print("\nInterrupted; keeping results from completed sweeps.")
 
