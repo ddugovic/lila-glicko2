@@ -38,7 +38,7 @@ def main():
     lines.append("| :--- | :--- | :---: | :---: | :---: | :---: | :---: |\n")
 
     for path in csv_files:
-        df = pd.read_csv(path)
+        df = pd.read_csv(path, index_col=False)
         if df.empty:
             continue
         dataset = str(df["dataset"].iloc[0])

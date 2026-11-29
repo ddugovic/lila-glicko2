@@ -132,7 +132,9 @@ def report_sweep_results(
                 "rank_lk_gpp_q25,rank_lk_gpp_q50,rank_lk_gpp_q75,"
                 "eval_games,all_players,est_players,rankable_players,"
                 "est_locked_players,rankable_locked_players,"
-                "est_games,rankable_games,est_locked_games,rankable_locked_games\n"
+                "est_games,rankable_games,est_locked_games,rankable_locked_games,"
+                "est_w,est_d,est_l,rankable_w,rankable_d,rankable_l,"
+                "est_locked_w,est_locked_d,est_locked_l,rankable_locked_w,rankable_locked_d,rankable_locked_l\n"
             )
             for idx, p in enumerate(grid):
                 m_str = ",".join(f"{val:.8f}" for val in metrics[idx])
