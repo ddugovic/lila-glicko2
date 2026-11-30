@@ -5,7 +5,7 @@ import time
 import numpy as np
 from scipy.optimize import minimize_scalar
 
-from color_adv_math import eval_median_band_ll
+from color_adv_math import compute_pool_median_elo, eval_median_band_ll
 from dataset_loader import prepare_datasets
 from glicko2 import load_encoded_games
 from glicko2_calc import STANDARD_RANKABLE_RD, VARIANT_RANKABLE_RD
@@ -31,7 +31,7 @@ def optimize_color_advantage(
     rankable_rd: float,
     warmup_days: float | None = None,
     summary_path: str | None = None,
-) -> tuple[float, float, float, float]:
+):
     white_ids, black_ids, scores, timestamps, n_players = load_encoded_games(parquet_path)
     warmup = int(timestamps.searchsorted(int(timestamps[0]) + int(round(warmup_days * 86400.0)))) if warmup_days is not None else min(500_000, len(scores) // 10)
     eval_scores = scores[warmup:]
@@ -102,16 +102,30 @@ def optimize_color_advantage(
     best_all = float(res_all.x)
     ll_best, bs_best, *_ = eval_adv(best_all)
 
-    _, med_cnt = eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, 0.0, rankable_rd, warmup)
-    best_med_band = float("nan")
-    if med_cnt > 0:
-        res_med = minimize_scalar(
-            lambda x: eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, x, rankable_rd, warmup)[0],
+    # 1) Nominal 1500 +/- 150 band
+    _, med1500_cnt = eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, 0.0, rankable_rd, warmup, 1500.0)
+    best_1500 = float("nan")
+    if med1500_cnt > 0:
+        res_1500 = minimize_scalar(
+            lambda x: eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, x, rankable_rd, warmup, 1500.0)[0],
             bounds=_bracket_for_grid(adv_grid, g_ll),
             method="bounded",
             options={"xatol": 1e-4},
         )
-        best_med_band = float(res_med.x)
+        best_1500 = float(res_1500.x)
+
+    # 2) Empirical Pool Median +/- 150 band
+    pool_med_elo = compute_pool_median_elo(white_ids, black_ids, scores, timestamps, n_players, rankable_rd, warmup)
+    _, pool_med_cnt = eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, 0.0, rankable_rd, warmup, pool_med_elo)
+    best_pool_med = float("nan")
+    if pool_med_cnt > 0:
+        res_pool = minimize_scalar(
+            lambda x: eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, x, rankable_rd, warmup, pool_med_elo)[0],
+            bounds=_bracket_for_grid(adv_grid, g_ll),
+            method="bounded",
+            options={"xatol": 1e-4},
+        )
+        best_pool_med = float(res_pool.x)
 
     best_est_lk = float("nan")
     if est_n > 0:
@@ -136,7 +150,8 @@ def optimize_color_advantage(
     elapsed = time.perf_counter() - t0
     print(
         f"{name:28s} | All={best_all:9.6f}d ({w_all} {d_all} {l_all}) "
-        f"| MedBand(n={med_cnt})={best_med_band:9.6f}d "
+        f"| 1500±150(n={med1500_cnt})={best_1500:9.6f}d "
+        f"| Med({pool_med_elo:.0f}±150,n={pool_med_cnt})={best_pool_med:9.6f}d "
         f"| Est(n={est_n})={best_est_lk:9.6f}d ({int(elw)} {int(eld)} {int(ell)}) "
         f"| Rank(n={rank_n})={best_rank_lk:9.6f}d ({int(rlw)} {int(rld)} {int(rll)}) "
         f"| LL: {ll_zero:.6f} -> {ll_best:.6f} ({elapsed:.2f}s)"
@@ -144,16 +159,15 @@ def optimize_color_advantage(
 
     if summary_path:
         all_wdl = f"{w_all:,} {d_all:,} {l_all:,}"
-        med_str = f"`{best_med_band:.6f}d` ({med_cnt:,})" if med_cnt > 0 else "—"
+        med1500_str = f"`{best_1500:.6f}d` ({med1500_cnt:,})" if med1500_cnt > 0 else "—"
+        pool_med_str = f"`{best_pool_med:.6f}d` ({pool_med_elo:.0f}, {pool_med_cnt:,})" if pool_med_cnt > 0 else "—"
         est_lk_str = f"`{best_est_lk:.6f}d` ({int(elw):,} {int(eld):,} {int(ell):,})" if est_n > 0 else "—"
         rank_lk_str = f"`{best_rank_lk:.6f}d` ({int(rlw):,} {int(rld):,} {int(rll):,})" if rank_n > 0 else "—"
         with open(summary_path, "a", encoding="utf-8") as f:
             f.write(
-                f"| `{name}` | {all_wdl} | `{best_all:.6f}d` | {med_str} | {est_lk_str} | {rank_lk_str} "
+                f"| `{name}` | {all_wdl} | `{best_all:.6f}d` | {med1500_str} | {pool_med_str} | {est_lk_str} | {rank_lk_str} "
                 f"| `{ll_zero:.6f}` -> `{ll_best:.6f}` | `{bs_zero:.6f}` -> `{bs_best:.6f}` |\n"
             )
-
-    return best_all, best_med_band, best_est_lk, best_rank_lk
 
 
 if __name__ == "__main__":
@@ -181,10 +195,10 @@ if __name__ == "__main__":
         with open(args.summary, "a", encoding="utf-8") as f:
             f.write(f"## Glicko-2 ColorAdvantage Derivation (`{part_tag}`)\n\n")
             f.write(
-                "| Dataset | W D L | All Games `ColorAdvantage` | Median Band (`1500±150`) "
+                "| Dataset | W D L | All Games `ColorAdvantage` | `1500±150` Band | `Pool Median±150` "
                 "| Established (Locked) | Rankable (Locked) | Log-Loss (`0` -> Optimal) | Brier (`0` -> Optimal) |\n"
             )
-            f.write("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
+            f.write("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
 
     datasets = prepare_datasets(
         targets=targets,
@@ -197,17 +211,8 @@ if __name__ == "__main__":
         hf_token=os.environ.get("HF_TOKEN"),
         source=args.source,
     )
-    results: list[tuple[float, float, float, float]] = []
     for cat, speed in targets:
         if (cat, speed) in datasets:
             label, path = datasets[(cat, speed)]
             rank_rd = STANDARD_RANKABLE_RD if cat == "standard" else VARIANT_RANKABLE_RD
-            results.append(optimize_color_advantage(label, path, rank_rd, warmup_days=args.warmup_days, summary_path=args.summary))
-
-    if len(results) > 1:
-        arr = np.array(results, dtype=np.float64)
-        med_all, med_band, med_est, med_rank = np.nanmedian(arr, axis=0)
-        print(f"{'Median (Across Datasets)':28s} | All={med_all:9.6f}d | MedBand={med_band:9.6f}d | Est={med_est:9.6f}d | Rank={med_rank:9.6f}d")
-        if args.summary:
-            with open(args.summary, "a", encoding="utf-8") as f:
-                f.write(f"| **Median (Across Datasets)** | — | **`{med_all:.6f}d`** | **`{med_band:.6f}d`** | **`{med_est:.6f}d`** | **`{med_rank:.6f}d`** | — | — |\n")
+            optimize_color_advantage(label, path, rank_rd, warmup_days=args.warmup_days, summary_path=args.summary)
