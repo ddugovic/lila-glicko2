@@ -99,7 +99,7 @@ jobs:
       - name: Run 2013 end-to-end test across all categories
         run: |
           python3 tune_color_adv.py --category all --partitions 2013 --source lichess
-          python3 cohort_mix_report.py --category all --partitions 2013 --source lichess
+          python3 cohort_idle_report.py --category all --partitions 2013 --source lichess
           python3 batch_sweep.py --category all --partitions 2013 --source lichess
           python3 summarize_results.py
 
@@ -142,7 +142,7 @@ jobs:
           fi
 
           python3 tune_color_adv.py "${BASE_ARGS[@]}"
-          python3 cohort_mix_report.py "${BASE_ARGS[@]}"
+          python3 cohort_idle_report.py "${BASE_ARGS[@]}"
 
           SWEEP_ARGS=("${BASE_ARGS[@]}")
           if [ "${{ github.event.inputs.min_idle_days }}" != "0" ]; then
@@ -219,7 +219,7 @@ jobs:
           fi
 
           python3 tune_color_adv.py "${BASE_ARGS[@]}"
-          python3 cohort_mix_report.py "${BASE_ARGS[@]}"
+          python3 cohort_idle_report.py "${BASE_ARGS[@]}"
 
           SWEEP_ARGS=("${BASE_ARGS[@]}")
           if [ "${{ github.event.inputs.min_idle_days }}" != "0" ]; then
