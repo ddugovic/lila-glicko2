@@ -5,7 +5,7 @@ import time
 import numpy as np
 from scipy.optimize import minimize, minimize_scalar
 
-from color_adv_math import eval_linear_adv_ll, extract_converged_games
+from color_adv_math import eval_linear_adv_sim
 from dataset_loader import prepare_datasets
 from glicko2 import load_encoded_games
 from glicko2_calc import STANDARD_RANKABLE_RD, VARIANT_RANKABLE_RD
@@ -102,26 +102,24 @@ def optimize_color_advantage(
     best_all = float(res_all.x)
     ll_best, bs_best, *_ = eval_adv(best_all)
 
-    # Rating-dependent linear model: ColorAdvantage(R) = alpha + beta * ((mean_elo - 1500) / 100)
-    c_mu_w, c_mu_b, c_phi_b, c_scores = extract_converged_games(white_ids, black_ids, scores, timestamps, n_players, rankable_rd, warmup)
-    n_conv = len(c_scores)
+    # Full-simulation linear model on locked converged games (ref_rd <= rankable_rd)
+    ll_conv_const, n_conv = eval_linear_adv_sim(white_ids, black_ids, scores, timestamps, ref_rd_w, ref_rd_b, n_players, rankable_rd, warmup, best_all, 0.0)
     alpha_hat = float("nan")
     beta_hat = float("nan")
-    ll_conv_const = float("nan")
     ll_conv_lin = float("nan")
     if n_conv > 0:
         res_const = minimize_scalar(
-            lambda a: eval_linear_adv_ll(c_mu_w, c_mu_b, c_phi_b, c_scores, a, 0.0),
+            lambda a: eval_linear_adv_sim(white_ids, black_ids, scores, timestamps, ref_rd_w, ref_rd_b, n_players, rankable_rd, warmup, a, 0.0)[0],
             bounds=(-25.0, 55.0),
             method="bounded",
-            options={"xatol": 1e-4},
+            options={"xatol": 1e-3},
         )
         ll_conv_const = float(res_const.fun)
         res_lin = minimize(
-            lambda p: eval_linear_adv_ll(c_mu_w, c_mu_b, c_phi_b, c_scores, float(p[0]), float(p[1])),
+            lambda p: eval_linear_adv_sim(white_ids, black_ids, scores, timestamps, ref_rd_w, ref_rd_b, n_players, rankable_rd, warmup, float(p[0]), float(p[1]))[0],
             x0=np.array([float(res_const.x), 0.0], dtype=np.float64),
             method="Nelder-Mead",
-            options={"xatol": 1e-4, "fatol": 1e-8},
+            options={"xatol": 1e-3, "fatol": 1e-7},
         )
         alpha_hat = float(res_lin.x[0])
         beta_hat = float(res_lin.x[1])
