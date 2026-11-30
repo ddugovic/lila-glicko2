@@ -59,6 +59,8 @@ def evaluate_rating_period(
     all_cnt = np.zeros(n_players, dtype=np.int32)
     cand_min_rd = np.full(n_players, 1e9, dtype=np.float32)
     ref_min_rd = np.full(n_players, 1e9, dtype=np.float32)
+    total_games = np.zeros(n_players, dtype=np.int32)
+    cand_games_at_min_rd = np.zeros(n_players, dtype=np.int32)
 
     total_log_loss, total_brier, eval_count = 0.0, 0.0, 0
     first_eval_ts = -1
@@ -105,10 +107,12 @@ def evaluate_rating_period(
 
                 if rd_w < cand_min_rd[w]:
                     cand_min_rd[w] = rd_w
+                    cand_games_at_min_rd[w] = total_games[w]
                 if fix_w < ref_min_rd[w]:
                     ref_min_rd[w] = fix_w
                 if rd_b < cand_min_rd[b]:
                     cand_min_rd[b] = rd_b
+                    cand_games_at_min_rd[b] = total_games[b]
                 if fix_b < ref_min_rd[b]:
                     ref_min_rd[b] = fix_b
 
@@ -119,6 +123,8 @@ def evaluate_rating_period(
         mus[w], phis[w], sigmas[w] = np.float32(nw_mu), np.float32(nw_phi), np.float32(nw_sig)
         mus[b], phis[b], sigmas[b] = np.float32(nb_mu), np.float32(nb_phi), np.float32(nb_sig)
         last_played[w], last_played[b] = t, t
+        total_games[w] += 1
+        total_games[b] += 1
 
     eval_span = float(last_eval_ts - first_eval_ts) * INV_SECONDS_PER_DAY if first_eval_ts >= 0 else 1.0
     return summarize_player_cohorts(
@@ -133,6 +139,7 @@ def evaluate_rating_period(
         all_cnt,
         cand_min_rd,
         ref_min_rd,
+        cand_games_at_min_rd,
         total_log_loss,
         total_brier,
         eval_count,

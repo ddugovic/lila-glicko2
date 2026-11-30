@@ -184,6 +184,7 @@ def summarize_player_cohorts(
     all_cnt: np.ndarray,
     cand_min_rd: np.ndarray,
     ref_min_rd: np.ndarray,
+    cand_games_at_min_rd: np.ndarray,
     total_log_loss: float,
     total_brier: float,
     eval_count: int,
@@ -195,7 +196,7 @@ def summarize_player_cohorts(
 ):
     n_players = len(all_cnt)
     n_act = int(np.sum(all_cnt > 0))
-    out_m = np.full(24, np.nan, dtype=np.float64)
+    out_m = np.full(30, np.nan, dtype=np.float64)
     out_c = np.zeros(22, dtype=np.int64)
     base = 0
     out_m[base] = (total_log_loss / eval_count) if eval_count > 0 else np.nan
@@ -212,6 +213,7 @@ def summarize_player_cohorts(
     p_cand_rd = np.empty(n_act, dtype=np.float32)
     p_ref_rd = np.empty(n_act, dtype=np.float32)
     p_gpp = np.empty(n_act, dtype=np.float64)
+    p_games_min_rd = np.empty(n_act, dtype=np.float64)
 
     span = eval_span_days if eval_span_days > 1e-6 else 1.0
     j = 0
@@ -224,6 +226,7 @@ def summarize_player_cohorts(
             p_cand_rd[j] = cand_min_rd[u]
             p_ref_rd[j] = ref_min_rd[u]
             p_gpp[j] = (c / span) * rating_period_days
+            p_games_min_rd[j] = float(cand_games_at_min_rd[u])
             j += 1
 
     in_est_top = np.zeros(n_players, dtype=np.bool_)
@@ -243,6 +246,7 @@ def summarize_player_cohorts(
         out_m[rd_off] = float(p_cand_rd[order[n_est - 1]])
         out_c[c_off] = n_est
         _write_gpp_quartiles(out_m, 12, p_gpp[est_idx])
+        _write_gpp_quartiles(out_m, 24, p_games_min_rd[est_idx])
         in_est_top[act_uids[est_idx]] = True
 
     if n_rank > 0:
@@ -253,6 +257,7 @@ def summarize_player_cohorts(
         out_m[rd_off] = float(p_cand_rd[order[n_rank - 1]])
         out_c[c_off] = n_rank
         _write_gpp_quartiles(out_m, 15, p_gpp[rank_idx])
+        _write_gpp_quartiles(out_m, 27, p_games_min_rd[rank_idx])
         in_rank_top[act_uids[rank_idx]] = True
 
     ref_order = np.argsort(p_ref_rd)
