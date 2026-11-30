@@ -14,12 +14,15 @@ def delta_log_loss_to_elo(delta_ll: float) -> float:
 
 
 def build_cohorts():
+    # (title, ll_col, bs_col, cnt_col, games_col, gpp_col, scope)
     return [
-        ("Game-Weighted (All Games)", 0, 1, 0, None, None, None, ""),
-        ("Player-Weighted: Established", 2, 3, 2, 6, 10, 12, "RD<110"),
-        ("Player-Weighted: Rankable", 4, 5, 3, 7, 11, 15, "RD-Filtered"),
-        ("Player-Weighted: Established", 6, 7, 4, 8, None, 18, "Locked"),
-        ("Player-Weighted: Rankable", 8, 9, 5, 9, None, 21, "Locked"),
+        ("Game-Weighted (All Games)", 0, 1, 0, None, None, ""),
+        ("Player-Weighted: All Players", 24, 25, 1, 22, 26, ""),
+        ("Player-Weighted: Active", 29, 30, 23, None, 31, ">=10 games"),
+        ("Player-Weighted: Established", 2, 3, 2, 6, 12, "RD<110"),
+        ("Player-Weighted: Rankable", 4, 5, 3, 7, 15, "RD-Filtered"),
+        ("Player-Weighted: Established", 6, 7, 4, 8, 18, "Locked"),
+        ("Player-Weighted: Rankable", 8, 9, 5, 9, 21, "Locked"),
     ]
 
 
@@ -34,7 +37,6 @@ def write_ranked_table(
     lila_idx: int,
     top_k: int,
     n_games: int | None = None,
-    thresholds: np.ndarray | None = None,
     gpp_quartiles: np.ndarray | None = None,
     scope: str = "",
 ):
@@ -51,8 +53,6 @@ def write_ranked_table(
     f.write(f"#### {title} ({count_str})\n\n")
 
     cols = ["Rank / Benchmark", "Rating Period (days)"]
-    if thresholds is not None:
-        cols.append("RD Cutoff")
     if gpp_quartiles is not None:
         cols.append("Games/Period (Q25/50/75)")
     cols.extend(["Log-Loss", "Brier", "Δ Elo vs. Best"])
@@ -63,8 +63,6 @@ def write_ranked_table(
     def _row(label: str, idx: int) -> str:
         d_elo = delta_log_loss_to_elo(float(log_losses[idx]) - best_ll)
         cells = [label, f"`{grid[idx]:.3f}d`"]
-        if thresholds is not None:
-            cells.append(f"`{thresholds[idx]:.1f}`")
         if gpp_quartiles is not None:
             q25, q50, q75 = gpp_quartiles[idx]
             cells.append(f"`{q25:.2f} / {q50:.2f} / {q75:.2f}`")
@@ -99,7 +97,7 @@ def report_sweep_results(
     cohorts = build_cohorts()
 
     print(f"Swept {len(grid)} values in {elapsed:.2f}s ({elapsed / len(grid):.3f}s/run)")
-    for title, ll_col, bs_col, cnt_col, games_col, thresh_col, gpp_col, scope in cohorts:
+    for title, ll_col, bs_col, cnt_col, games_col, gpp_col, scope in cohorts:
         ll_arr = metrics[:, ll_col]
         bs_arr = metrics[:, bs_col]
         n_units = int(counts[lila_idx, cnt_col])
@@ -108,14 +106,13 @@ def report_sweep_results(
         best_idx = int(np.nanargmin(ll_arr))
         d_elo = delta_log_loss_to_elo(float(ll_arr[lila_idx] - ll_arr[best_idx]))
         games_note = f" g={int(counts[lila_idx, games_col])}" if games_col is not None else ""
-        thresh_note = f" [RD cut={metrics[best_idx, thresh_col]:.1f}]" if thresh_col is not None else ""
         gpp_note = ""
         if gpp_col is not None:
             q25, q50, q75 = metrics[best_idx, gpp_col : gpp_col + 3]
             gpp_note = f" [G/P={q25:.2f}/{q50:.2f}/{q75:.2f}]"
         scope_note = f" ({scope})" if scope else ""
         print(
-            f"  [{title}{scope_note}] n={n_units}{games_note} | #1={grid[best_idx]:.3f}d{thresh_note}{gpp_note} "
+            f"  [{title}{scope_note}] n={n_units}{games_note} | #1={grid[best_idx]:.3f}d{gpp_note} "
             f"(LL={ll_arr[best_idx]:.6f}, Brier={bs_arr[best_idx]:.6f}) | Lila (+{d_elo:.2f} Elo)"
         )
 
@@ -130,11 +127,14 @@ def report_sweep_results(
                 "rank_gpp_q25,rank_gpp_q50,rank_gpp_q75,"
                 "est_lk_gpp_q25,est_lk_gpp_q50,est_lk_gpp_q75,"
                 "rank_lk_gpp_q25,rank_lk_gpp_q50,rank_lk_gpp_q75,"
+                "all_p_ll,all_p_brier,all_p_gpp_q25,all_p_gpp_q50,all_p_gpp_q75,"
+                "act10_ll,act10_brier,act10_gpp_q25,act10_gpp_q50,act10_gpp_q75,"
                 "eval_games,all_players,est_players,rankable_players,"
                 "est_locked_players,rankable_locked_players,"
                 "est_games,rankable_games,est_locked_games,rankable_locked_games,"
                 "est_w,est_d,est_l,rankable_w,rankable_d,rankable_l,"
-                "est_locked_w,est_locked_d,est_locked_l,rankable_locked_w,rankable_locked_d,rankable_locked_l\n"
+                "est_locked_w,est_locked_d,est_locked_l,rankable_locked_w,rankable_locked_d,rankable_locked_l,"
+                "all_player_games,act10_players\n"
             )
             for idx, p in enumerate(grid):
                 m_str = ",".join(f"{val:.8f}" for val in metrics[idx])
@@ -145,10 +145,9 @@ def report_sweep_results(
         idle_note = f", min_idle={min_idle_days:.1f}d" if min_idle_days > 0 else ""
         with open(summary_path, "a", encoding="utf-8") as f:
             f.write(f"### Glicko-2 Sweep: `{name}` (warmup={warmup:,}, rankable_rd<={rankable_rd:.0f}, white_adv=+{white_adv_elo:.2f} Elo{idle_note})\n\n")
-            for idx_c, (title, ll_col, bs_col, cnt_col, games_col, thresh_col, gpp_col, scope) in enumerate(cohorts):
+            for idx_c, (title, ll_col, bs_col, cnt_col, games_col, gpp_col, scope) in enumerate(cohorts):
                 unit_label = "games" if idx_c == 0 else "players"
                 n_games = int(counts[lila_idx, games_col]) if games_col is not None else None
-                thresh_arr = metrics[:, thresh_col] if thresh_col is not None else None
                 gpp_arr = metrics[:, gpp_col : gpp_col + 3] if gpp_col is not None else None
                 write_ranked_table(
                     f,
@@ -161,7 +160,6 @@ def report_sweep_results(
                     lila_idx,
                     top_k,
                     n_games=n_games,
-                    thresholds=thresh_arr,
                     gpp_quartiles=gpp_arr,
                     scope=scope,
                 )

@@ -74,7 +74,7 @@ def optimize_color_advantage(
 
     t0 = time.perf_counter()
     ll_zero, bs_zero, _, _, c_base = eval_adv(0.0)
-    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, elw, eld, ell, rlw, rld, rll = c_base
+    elw, eld, ell, rlw, rld, rll = c_base[16:22]
 
     adv_grid = np.array([-15.0, -5.0, 0.0, 5.0, 10.0, 15.0, 25.0, 40.0], dtype=np.float64)
     g_ll, _, g_est_ll, g_rank_ll = sweep_color_advantages(
