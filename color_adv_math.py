@@ -21,7 +21,7 @@ INV_PI_SQ_3 = 3.0 / (math.pi * math.pi)
 
 
 @njit(fastmath=True, cache=True)
-def compute_pool_median_elo(
+def build_quintile_masks(
     white_ids: np.ndarray,
     black_ids: np.ndarray,
     scores: np.ndarray,
@@ -29,8 +29,8 @@ def compute_pool_median_elo(
     n_players: int,
     rankable_rd: float,
     warmup_games: int,
-) -> float:
-    """Finds the empirical median pre-game rating (Elo) among converged (RD <= rankable_rd) player-games."""
+) -> tuple[np.ndarray, np.ndarray, float, float, float]:
+    """Runs baseline (white_adv=0) once to lock central quintile (Q40..Q60) and 1500-centered quintile game masks."""
     n_games = len(scores)
     min_mu = (MIN_RATING - INIT_RATING) / GLICKO2_SCALE
     max_mu = (MAX_RATING - INIT_RATING) / GLICKO2_SCALE
@@ -42,8 +42,12 @@ def compute_pool_median_elo(
     sigmas = np.full(n_players, INIT_VOL, dtype=np.float32)
     last_played = np.full(n_players, -1, dtype=np.int32)
 
-    buf = np.empty(max(1, (n_games - warmup_games) * 2), dtype=np.float32)
-    cnt = 0
+    pre_elo_w = np.full(n_games, np.nan, dtype=np.float32)
+    pre_elo_b = np.full(n_games, np.nan, dtype=np.float32)
+    both_conv = np.zeros(n_games, dtype=np.bool_)
+
+    conv_elos = np.empty(max(1, (n_games - warmup_games) * 2), dtype=np.float32)
+    n_conv = 0
 
     for i in range(n_games):
         w, b, s_w, t = white_ids[i], black_ids[i], scores[i], timestamps[i]
@@ -57,12 +61,20 @@ def compute_pool_median_elo(
         mu_b = float(mus[b])
 
         if i >= warmup_games:
-            if phi_star_w * GLICKO2_SCALE <= rankable_rd:
-                buf[cnt] = np.float32(mu_w * GLICKO2_SCALE + INIT_RATING)
-                cnt += 1
-            if phi_star_b * GLICKO2_SCALE <= rankable_rd:
-                buf[cnt] = np.float32(mu_b * GLICKO2_SCALE + INIT_RATING)
-                cnt += 1
+            cw = phi_star_w * GLICKO2_SCALE <= rankable_rd
+            cb = phi_star_b * GLICKO2_SCALE <= rankable_rd
+            ew = np.float32(mu_w * GLICKO2_SCALE + INIT_RATING)
+            eb = np.float32(mu_b * GLICKO2_SCALE + INIT_RATING)
+            pre_elo_w[i] = ew
+            pre_elo_b[i] = eb
+            if cw:
+                conv_elos[n_conv] = ew
+                n_conv += 1
+            if cb:
+                conv_elos[n_conv] = eb
+                n_conv += 1
+            if cw and cb:
+                both_conv[i] = True
 
         nw_mu, nw_phi, nw_sig = update_player_m1(mu_w, phi_star_w, float(sigmas[w]), mu_b, phi_star_b, s_w, TAU, min_phi, min_mu, max_mu)
         nb_mu, nb_phi, nb_sig = update_player_m1(mu_b, phi_star_b, float(sigmas[b]), mu_w, phi_star_w, 1.0 - s_w, TAU, min_phi, min_mu, max_mu)
@@ -70,33 +82,45 @@ def compute_pool_median_elo(
         mus[b], phis[b], sigmas[b] = np.float32(nb_mu), np.float32(nb_phi), np.float32(nb_sig)
         last_played[w], last_played[b] = t, t
 
-    if cnt == 0:
-        return float(INIT_RATING)
-    return float(np.median(buf[:cnt].astype(np.float64)))
+    q40_mask = np.zeros(n_games, dtype=np.bool_)
+    nom_mask = np.zeros(n_games, dtype=np.bool_)
+    if n_conv == 0:
+        return q40_mask, nom_mask, float(INIT_RATING), float(INIT_RATING), float(INIT_RATING)
+
+    elos_f64 = conv_elos[:n_conv].astype(np.float64)
+    q40, q50, q60 = np.quantile(elos_f64, np.array([0.40, 0.50, 0.60]))
+    # 1500-centered quintile: 20% of converged player-games closest to 1500 Elo
+    nom_radius = float(np.quantile(np.abs(elos_f64 - INIT_RATING), 0.20))
+
+    for i in range(warmup_games, n_games):
+        if both_conv[i]:
+            ew = float(pre_elo_w[i])
+            eb = float(pre_elo_b[i])
+            if q40 <= ew <= q60 and q40 <= eb <= q60:
+                q40_mask[i] = True
+            if abs(ew - INIT_RATING) <= nom_radius and abs(eb - INIT_RATING) <= nom_radius:
+                nom_mask[i] = True
+
+    return q40_mask, nom_mask, float(q40), float(q50), float(q60)
 
 
 @njit(fastmath=True, cache=True)
-def eval_median_band_ll(
+def eval_masked_ll(
     white_ids: np.ndarray,
     black_ids: np.ndarray,
     scores: np.ndarray,
     timestamps: np.ndarray,
     n_players: int,
     white_adv_elo: float,
-    rankable_rd: float,
-    warmup_games: int,
-    center_elo: float = 1500.0,
-    band_half_width_elo: float = 150.0,
-) -> tuple[float, int]:
-    """Evaluates mean log-loss on converged (RD <= rankable_rd) games within center_elo +/- band_half_width_elo."""
+    game_mask: np.ndarray,
+) -> float:
+    """Evaluates mean log-loss over a fixed boolean game_mask."""
     n_games = len(scores)
     min_mu = (MIN_RATING - INIT_RATING) / GLICKO2_SCALE
     max_mu = (MAX_RATING - INIT_RATING) / GLICKO2_SCALE
     max_phi = MAX_RD / GLICKO2_SCALE
     min_phi = MIN_RD / GLICKO2_SCALE
     white_adv_mu = white_adv_elo / GLICKO2_SCALE
-    center_mu = (center_elo - INIT_RATING) / GLICKO2_SCALE
-    band_mu = band_half_width_elo / GLICKO2_SCALE
 
     mus = np.zeros(n_players, dtype=np.float32)
     phis = np.full(n_players, max_phi, dtype=np.float32)
@@ -117,15 +141,12 @@ def eval_median_band_ll(
         mu_w = float(mus[w])
         mu_b = float(mus[b])
 
-        if i >= warmup_games:
-            rd_w = phi_star_w * GLICKO2_SCALE
-            rd_b = phi_star_b * GLICKO2_SCALE
-            if rd_w <= rankable_rd and rd_b <= rankable_rd and abs(mu_w - center_mu) <= band_mu and abs(mu_b - center_mu) <= band_mu:
-                g_b = 1.0 / math.sqrt(1.0 + INV_PI_SQ_3 * phi_star_b * phi_star_b)
-                p = 1.0 / (1.0 + math.exp(-g_b * (mu_w - (mu_b - white_adv_mu))))
-                p = min(max(p, 1e-12), 1.0 - 1e-12)
-                ll_sum += -(s_w * math.log(p) + (1.0 - s_w) * math.log(1.0 - p))
-                cnt += 1
+        if game_mask[i]:
+            g_b = 1.0 / math.sqrt(1.0 + INV_PI_SQ_3 * phi_star_b * phi_star_b)
+            p = 1.0 / (1.0 + math.exp(-g_b * (mu_w - (mu_b - white_adv_mu))))
+            p = min(max(p, 1e-12), 1.0 - 1e-12)
+            ll_sum += -(s_w * math.log(p) + (1.0 - s_w) * math.log(1.0 - p))
+            cnt += 1
 
         nw_mu, nw_phi, nw_sig = update_player_m1(mu_w, phi_star_w, float(sigmas[w]), mu_b - white_adv_mu, phi_star_b, s_w, TAU, min_phi, min_mu, max_mu)
         nb_mu, nb_phi, nb_sig = update_player_m1(mu_b, phi_star_b, float(sigmas[b]), mu_w + white_adv_mu, phi_star_w, 1.0 - s_w, TAU, min_phi, min_mu, max_mu)
@@ -133,4 +154,4 @@ def eval_median_band_ll(
         mus[b], phis[b], sigmas[b] = np.float32(nb_mu), np.float32(nb_phi), np.float32(nb_sig)
         last_played[w], last_played[b] = t, t
 
-    return (ll_sum / cnt if cnt > 0 else np.nan), cnt
+    return ll_sum / cnt if cnt > 0 else np.nan

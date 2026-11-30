@@ -5,7 +5,7 @@ import time
 import numpy as np
 from scipy.optimize import minimize_scalar
 
-from color_adv_math import compute_pool_median_elo, eval_median_band_ll
+from color_adv_math import build_quintile_masks, eval_masked_ll
 from dataset_loader import prepare_datasets
 from glicko2 import load_encoded_games
 from glicko2_calc import STANDARD_RANKABLE_RD, VARIANT_RANKABLE_RD
@@ -102,30 +102,37 @@ def optimize_color_advantage(
     best_all = float(res_all.x)
     ll_best, bs_best, *_ = eval_adv(best_all)
 
-    # 1) Nominal 1500 +/- 150 band
-    _, med1500_cnt = eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, 0.0, rankable_rd, warmup, 1500.0)
-    best_1500 = float("nan")
-    if med1500_cnt > 0:
-        res_1500 = minimize_scalar(
-            lambda x: eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, x, rankable_rd, warmup, 1500.0)[0],
-            bounds=(-15.0, 45.0),
-            method="bounded",
-            options={"xatol": 1e-4},
-        )
-        best_1500 = float(res_1500.x)
+    q40_mask, nom_mask, q40_elo, q50_elo, q60_elo = build_quintile_masks(
+        white_ids,
+        black_ids,
+        scores,
+        timestamps,
+        n_players,
+        rankable_rd,
+        warmup,
+    )
+    nom_cnt = int(nom_mask.sum())
+    q40_cnt = int(q40_mask.sum())
 
-    # 2) Empirical Pool Median +/- 150 band
-    pool_med_elo = compute_pool_median_elo(white_ids, black_ids, scores, timestamps, n_players, rankable_rd, warmup)
-    _, pool_med_cnt = eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, 0.0, rankable_rd, warmup, pool_med_elo)
-    best_pool_med = float("nan")
-    if pool_med_cnt > 0:
-        res_pool = minimize_scalar(
-            lambda x: eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, x, rankable_rd, warmup, pool_med_elo)[0],
+    best_nom = float("nan")
+    if nom_cnt > 0:
+        res_nom = minimize_scalar(
+            lambda x: eval_masked_ll(white_ids, black_ids, scores, timestamps, n_players, x, nom_mask),
             bounds=(-15.0, 45.0),
             method="bounded",
             options={"xatol": 1e-4},
         )
-        best_pool_med = float(res_pool.x)
+        best_nom = float(res_nom.x)
+
+    best_q40 = float("nan")
+    if q40_cnt > 0:
+        res_q40 = minimize_scalar(
+            lambda x: eval_masked_ll(white_ids, black_ids, scores, timestamps, n_players, x, q40_mask),
+            bounds=(-15.0, 45.0),
+            method="bounded",
+            options={"xatol": 1e-4},
+        )
+        best_q40 = float(res_q40.x)
 
     best_est_lk = float("nan")
     if est_n > 0:
@@ -150,8 +157,8 @@ def optimize_color_advantage(
     elapsed = time.perf_counter() - t0
     print(
         f"{name:28s} | All={best_all:9.6f}d ({w_all} {d_all} {l_all}) "
-        f"| 1500±150(n={med1500_cnt})={best_1500:9.6f}d "
-        f"| Med({pool_med_elo:.0f}±150,n={pool_med_cnt})={best_pool_med:9.6f}d "
+        f"| 1500Q(n={nom_cnt})={best_nom:9.6f}d "
+        f"| Q40-60({q40_elo:.0f}-{q60_elo:.0f},n={q40_cnt})={best_q40:9.6f}d "
         f"| Est(n={est_n})={best_est_lk:9.6f}d ({int(elw)} {int(eld)} {int(ell)}) "
         f"| Rank(n={rank_n})={best_rank_lk:9.6f}d ({int(rlw)} {int(rld)} {int(rll)}) "
         f"| LL: {ll_zero:.6f} -> {ll_best:.6f} ({elapsed:.2f}s)"
@@ -159,13 +166,13 @@ def optimize_color_advantage(
 
     if summary_path:
         all_wdl = f"{w_all:,} {d_all:,} {l_all:,}"
-        med1500_str = f"`{best_1500:.6f}d` ({med1500_cnt:,})" if med1500_cnt > 0 else "—"
-        pool_med_str = f"`{best_pool_med:.6f}d` ({pool_med_elo:.0f}, {pool_med_cnt:,})" if pool_med_cnt > 0 else "—"
+        nom_str = f"`{best_nom:.6f}d` ({nom_cnt:,})" if nom_cnt > 0 else "—"
+        q40_str = f"`{best_q40:.6f}d` ({q40_elo:.0f}–{q60_elo:.0f}, {q40_cnt:,})" if q40_cnt > 0 else "—"
         est_lk_str = f"`{best_est_lk:.6f}d` ({int(elw):,} {int(eld):,} {int(ell):,})" if est_n > 0 else "—"
         rank_lk_str = f"`{best_rank_lk:.6f}d` ({int(rlw):,} {int(rld):,} {int(rll):,})" if rank_n > 0 else "—"
         with open(summary_path, "a", encoding="utf-8") as f:
             f.write(
-                f"| `{name}` | {all_wdl} | `{best_all:.6f}d` | {med1500_str} | {pool_med_str} | {est_lk_str} | {rank_lk_str} "
+                f"| `{name}` | {all_wdl} | `{best_all:.6f}d` | {nom_str} | {q40_str} | {est_lk_str} | {rank_lk_str} "
                 f"| `{ll_zero:.6f}` -> `{ll_best:.6f}` | `{bs_zero:.6f}` -> `{bs_best:.6f}` |\n"
             )
 
@@ -195,7 +202,7 @@ if __name__ == "__main__":
         with open(args.summary, "a", encoding="utf-8") as f:
             f.write(f"## Glicko-2 ColorAdvantage Derivation (`{part_tag}`)\n\n")
             f.write(
-                "| Dataset | W D L | All Games `ColorAdvantage` | `1500±150` Band | `Pool Median±150` "
+                "| Dataset | W D L | All Games `ColorAdvantage` | `1500` Quintile | Central Quintile (`Q40–Q60`) "
                 "| Established (Locked) | Rankable (Locked) | Log-Loss (`0` -> Optimal) | Brier (`0` -> Optimal) |\n"
             )
             f.write("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
