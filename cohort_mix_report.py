@@ -193,8 +193,9 @@ def main():
         )
         elapsed = time.perf_counter() - t0
 
+        print(f"Computed mixing matrices for {label} in {elapsed:.2f}s")
         md = (
-            f"### Cross-Cohort Matchmaking Mix: `{label}` (warmup={warmup:,}, rankable_rd<={rankable_rd:.0f}, {elapsed:.2f}s)\n\n"
+            f"### Cross-Cohort Matchmaking Mix: `{label}` (warmup={warmup:,}, rankable_rd<={rankable_rd:.0f})\n\n"
             + format_matrix_md("Streaming Pre-Game RD Tiers (Atemporal)", stream_exp, rankable_rd)
             + "\n"
             + format_matrix_md("Locked End-of-Data Tiers", locked_exp, rankable_rd)
