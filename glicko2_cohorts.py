@@ -108,7 +108,7 @@ def _write_gpp_quartiles(out_m: np.ndarray, offset: int, gpp_vals: np.ndarray):
 
 
 @njit(fastmath=True, cache=True)
-def _write_both_in_cohort_wdl(
+def _write_locked_wdl(
     out_c: np.ndarray,
     white_ids: np.ndarray,
     black_ids: np.ndarray,
@@ -117,14 +117,10 @@ def _write_both_in_cohort_wdl(
     n_players: int,
     warmup_games: int,
     min_idle_days: float,
-    in_est_top: np.ndarray,
-    in_rank_top: np.ndarray,
     in_est_lk: np.ndarray,
     in_rank_lk: np.ndarray,
 ):
     last_played = np.full(n_players, -1, dtype=np.int32)
-    ew = ed = el = 0
-    rw = rd = rl = 0
     elw = eld = ell = 0
     rlw = rld = rll = 0
 
@@ -136,20 +132,6 @@ def _write_both_in_cohort_wdl(
         if i >= warmup_games:
             qualifies = True if min_idle_days <= 0.0 else ((dt_w >= min_idle_days) or (dt_b >= min_idle_days))
             if qualifies:
-                if in_est_top[w] and in_est_top[b]:
-                    if s_w == 1.0:
-                        ew += 1
-                    elif s_w == 0.5:
-                        ed += 1
-                    else:
-                        el += 1
-                if in_rank_top[w] and in_rank_top[b]:
-                    if s_w == 1.0:
-                        rw += 1
-                    elif s_w == 0.5:
-                        rd += 1
-                    else:
-                        rl += 1
                 if in_est_lk[w] and in_est_lk[b]:
                     if s_w == 1.0:
                         elw += 1
@@ -167,8 +149,9 @@ def _write_both_in_cohort_wdl(
 
         last_played[w], last_played[b] = t, t
 
-    out_c[6:10] = np.array([ew + ed + el, rw + rd + rl, elw + eld + ell, rlw + rld + rll], dtype=np.int64)
-    out_c[10:22] = np.array([ew, ed, el, rw, rd, rl, elw, eld, ell, rlw, rld, rll], dtype=np.int64)
+    out_c[8] = elw + eld + ell
+    out_c[9] = rlw + rld + rll
+    out_c[16:22] = np.array([elw, eld, ell, rlw, rld, rll], dtype=np.int64)
 
 
 @njit(fastmath=True, cache=True)
@@ -182,9 +165,13 @@ def summarize_player_cohorts(
     all_ll_sum: np.ndarray,
     all_bs_sum: np.ndarray,
     all_cnt: np.ndarray,
-    cand_min_rd: np.ndarray,
+    est_ll_sum: np.ndarray,
+    est_bs_sum: np.ndarray,
+    est_cnt: np.ndarray,
+    rank_ll_sum: np.ndarray,
+    rank_bs_sum: np.ndarray,
+    rank_cnt: np.ndarray,
     ref_min_rd: np.ndarray,
-    cand_games_at_min_rd: np.ndarray,
     total_log_loss: float,
     total_brier: float,
     eval_count: int,
@@ -196,26 +183,71 @@ def summarize_player_cohorts(
 ):
     n_players = len(all_cnt)
     n_act = int(np.sum(all_cnt > 0))
-    out_m = np.full(30, np.nan, dtype=np.float64)
+    out_m = np.full(24, np.nan, dtype=np.float64)
     out_c = np.zeros(22, dtype=np.int64)
-    base = 0
-    out_m[base] = (total_log_loss / eval_count) if eval_count > 0 else np.nan
-    out_m[base + 1] = (total_brier / eval_count) if eval_count > 0 else np.nan
-    out_c[base] = eval_count
-    out_c[base + 1] = n_act
+    out_m[0] = (total_log_loss / eval_count) if eval_count > 0 else np.nan
+    out_m[1] = (total_brier / eval_count) if eval_count > 0 else np.nan
+    out_c[0] = eval_count
+    out_c[1] = n_act
 
     if n_act == 0:
         return out_m, out_c
 
+    span = eval_span_days if eval_span_days > 1e-6 else 1.0
+
+    # RD-Filtered Established (Top): score only player-games where pre-game RD < PROVISIONAL_RD
+    n_est_top = int(np.sum(est_cnt > 0))
+    if n_est_top > 0:
+        e_ll = np.empty(n_est_top, dtype=np.float64)
+        e_bs = np.empty(n_est_top, dtype=np.float64)
+        e_gpp = np.empty(n_est_top, dtype=np.float64)
+        tot_e_games = 0
+        j = 0
+        for u in range(n_players):
+            c = est_cnt[u]
+            if c > 0:
+                e_ll[j] = est_ll_sum[u] / c
+                e_bs[j] = est_bs_sum[u] / c
+                e_gpp[j] = (c / span) * rating_period_days
+                tot_e_games += c
+                j += 1
+        out_m[2] = float(np.mean(e_ll))
+        out_m[3] = float(np.mean(e_bs))
+        out_m[10] = float(PROVISIONAL_RD)
+        out_c[2] = n_est_top
+        out_c[6] = tot_e_games
+        _write_gpp_quartiles(out_m, 12, e_gpp)
+
+    # RD-Filtered Rankable (Top): score only player-games where pre-game RD <= rankable_rd
+    n_rank_top = int(np.sum(rank_cnt > 0))
+    if n_rank_top > 0:
+        r_ll = np.empty(n_rank_top, dtype=np.float64)
+        r_bs = np.empty(n_rank_top, dtype=np.float64)
+        r_gpp = np.empty(n_rank_top, dtype=np.float64)
+        tot_r_games = 0
+        j = 0
+        for u in range(n_players):
+            c = rank_cnt[u]
+            if c > 0:
+                r_ll[j] = rank_ll_sum[u] / c
+                r_bs[j] = rank_bs_sum[u] / c
+                r_gpp[j] = (c / span) * rating_period_days
+                tot_r_games += c
+                j += 1
+        out_m[4] = float(np.mean(r_ll))
+        out_m[5] = float(np.mean(r_bs))
+        out_m[11] = float(rankable_rd)
+        out_c[3] = n_rank_top
+        out_c[7] = tot_r_games
+        _write_gpp_quartiles(out_m, 15, r_gpp)
+
+    # Locked cohorts: fixed Lila (4.665d) players, all post-warmup games
     act_uids = np.empty(n_act, dtype=np.int32)
     p_ll = np.empty(n_act, dtype=np.float64)
     p_bs = np.empty(n_act, dtype=np.float64)
-    p_cand_rd = np.empty(n_act, dtype=np.float32)
     p_ref_rd = np.empty(n_act, dtype=np.float32)
     p_gpp = np.empty(n_act, dtype=np.float64)
-    p_games_min_rd = np.empty(n_act, dtype=np.float64)
 
-    span = eval_span_days if eval_span_days > 1e-6 else 1.0
     j = 0
     for u in range(n_players):
         c = all_cnt[u]
@@ -223,63 +255,34 @@ def summarize_player_cohorts(
             act_uids[j] = u
             p_ll[j] = all_ll_sum[u] / c
             p_bs[j] = all_bs_sum[u] / c
-            p_cand_rd[j] = cand_min_rd[u]
             p_ref_rd[j] = ref_min_rd[u]
             p_gpp[j] = (c / span) * rating_period_days
-            p_games_min_rd[j] = float(cand_games_at_min_rd[u])
             j += 1
 
-    in_est_top = np.zeros(n_players, dtype=np.bool_)
-    in_rank_top = np.zeros(n_players, dtype=np.bool_)
     in_est_lk = np.zeros(n_players, dtype=np.bool_)
     in_rank_lk = np.zeros(n_players, dtype=np.bool_)
 
-    order = np.argsort(p_cand_rd)
+    ref_order = np.argsort(p_ref_rd)
     n_est = min(est_target_n, n_act)
     n_rank = min(rank_target_n, n_act)
 
     if n_est > 0:
-        est_idx = order[:n_est]
-        m_off, c_off, rd_off = 2, 2, 10
-        out_m[m_off] = float(np.mean(p_ll[est_idx]))
-        out_m[m_off + 1] = float(np.mean(p_bs[est_idx]))
-        out_m[rd_off] = float(p_cand_rd[order[n_est - 1]])
-        out_c[c_off] = n_est
-        _write_gpp_quartiles(out_m, 12, p_gpp[est_idx])
-        _write_gpp_quartiles(out_m, 24, p_games_min_rd[est_idx])
-        in_est_top[act_uids[est_idx]] = True
-
-    if n_rank > 0:
-        rank_idx = order[:n_rank]
-        m_off, c_off, rd_off = 4, 3, 11
-        out_m[m_off] = float(np.mean(p_ll[rank_idx]))
-        out_m[m_off + 1] = float(np.mean(p_bs[rank_idx]))
-        out_m[rd_off] = float(p_cand_rd[order[n_rank - 1]])
-        out_c[c_off] = n_rank
-        _write_gpp_quartiles(out_m, 15, p_gpp[rank_idx])
-        _write_gpp_quartiles(out_m, 27, p_games_min_rd[rank_idx])
-        in_rank_top[act_uids[rank_idx]] = True
-
-    ref_order = np.argsort(p_ref_rd)
-    if n_est > 0:
         est_lk_idx = ref_order[:n_est]
-        m_off, c_off = 6, 4
-        out_m[m_off] = float(np.mean(p_ll[est_lk_idx]))
-        out_m[m_off + 1] = float(np.mean(p_bs[est_lk_idx]))
-        out_c[c_off] = n_est
+        out_m[6] = float(np.mean(p_ll[est_lk_idx]))
+        out_m[7] = float(np.mean(p_bs[est_lk_idx]))
+        out_c[4] = n_est
         _write_gpp_quartiles(out_m, 18, p_gpp[est_lk_idx])
         in_est_lk[act_uids[est_lk_idx]] = True
 
     if n_rank > 0:
         rank_lk_idx = ref_order[:n_rank]
-        m_off, c_off = 8, 5
-        out_m[m_off] = float(np.mean(p_ll[rank_lk_idx]))
-        out_m[m_off + 1] = float(np.mean(p_bs[rank_lk_idx]))
-        out_c[c_off] = n_rank
+        out_m[8] = float(np.mean(p_ll[rank_lk_idx]))
+        out_m[9] = float(np.mean(p_bs[rank_lk_idx]))
+        out_c[5] = n_rank
         _write_gpp_quartiles(out_m, 21, p_gpp[rank_lk_idx])
         in_rank_lk[act_uids[rank_lk_idx]] = True
 
-    _write_both_in_cohort_wdl(
+    _write_locked_wdl(
         out_c,
         white_ids,
         black_ids,
@@ -288,8 +291,6 @@ def summarize_player_cohorts(
         n_players,
         warmup_games,
         min_idle_days,
-        in_est_top,
-        in_rank_top,
         in_est_lk,
         in_rank_lk,
     )

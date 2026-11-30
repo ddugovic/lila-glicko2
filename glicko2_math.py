@@ -11,6 +11,7 @@ from glicko2_calc import (
     MAX_RD,
     MIN_RATING,
     MIN_RD,
+    PROVISIONAL_RD,
     STANDARD_COLOR_ADV_ELO,
     STANDARD_RANKABLE_RD,
     TAU,
@@ -57,10 +58,13 @@ def evaluate_rating_period(
     all_ll_sum = np.zeros(n_players, dtype=np.float64)
     all_bs_sum = np.zeros(n_players, dtype=np.float64)
     all_cnt = np.zeros(n_players, dtype=np.int32)
-    cand_min_rd = np.full(n_players, 1e9, dtype=np.float32)
+    est_ll_sum = np.zeros(n_players, dtype=np.float64)
+    est_bs_sum = np.zeros(n_players, dtype=np.float64)
+    est_cnt = np.zeros(n_players, dtype=np.int32)
+    rank_ll_sum = np.zeros(n_players, dtype=np.float64)
+    rank_bs_sum = np.zeros(n_players, dtype=np.float64)
+    rank_cnt = np.zeros(n_players, dtype=np.int32)
     ref_min_rd = np.full(n_players, 1e9, dtype=np.float32)
-    total_games = np.zeros(n_players, dtype=np.int32)
-    cand_games_at_min_rd = np.zeros(n_players, dtype=np.int32)
 
     total_log_loss, total_brier, eval_count = 0.0, 0.0, 0
     first_eval_ts = -1
@@ -93,8 +97,8 @@ def evaluate_rating_period(
                 total_brier += g_bs
                 eval_count += 1
 
-                rd_w = np.float32(phi_star_w * GLICKO2_SCALE)
-                rd_b = np.float32(phi_star_b * GLICKO2_SCALE)
+                rd_w = float(phi_star_w * GLICKO2_SCALE)
+                rd_b = float(phi_star_b * GLICKO2_SCALE)
                 fix_w = ref_rd_w[i]
                 fix_b = ref_rd_b[i]
 
@@ -105,16 +109,28 @@ def evaluate_rating_period(
                 all_bs_sum[b] += g_bs
                 all_cnt[b] += 1
 
-                if rd_w < cand_min_rd[w]:
-                    cand_min_rd[w] = rd_w
-                    cand_games_at_min_rd[w] = total_games[w]
                 if fix_w < ref_min_rd[w]:
                     ref_min_rd[w] = fix_w
-                if rd_b < cand_min_rd[b]:
-                    cand_min_rd[b] = rd_b
-                    cand_games_at_min_rd[b] = total_games[b]
                 if fix_b < ref_min_rd[b]:
                     ref_min_rd[b] = fix_b
+
+                if rd_w < PROVISIONAL_RD:
+                    est_ll_sum[w] += g_ll
+                    est_bs_sum[w] += g_bs
+                    est_cnt[w] += 1
+                    if rd_w <= rankable_rd:
+                        rank_ll_sum[w] += g_ll
+                        rank_bs_sum[w] += g_bs
+                        rank_cnt[w] += 1
+
+                if rd_b < PROVISIONAL_RD:
+                    est_ll_sum[b] += g_ll
+                    est_bs_sum[b] += g_bs
+                    est_cnt[b] += 1
+                    if rd_b <= rankable_rd:
+                        rank_ll_sum[b] += g_ll
+                        rank_bs_sum[b] += g_bs
+                        rank_cnt[b] += 1
 
         nw_mu, nw_phi, nw_sig = update_player_m1(float(mus[w]), phi_star_w, float(sigmas[w]), float(mus[b]) - white_adv_mu, phi_star_b, s_w, tau, min_phi, min_mu, max_mu)
         nb_mu, nb_phi, nb_sig = update_player_m1(
@@ -123,8 +139,6 @@ def evaluate_rating_period(
         mus[w], phis[w], sigmas[w] = np.float32(nw_mu), np.float32(nw_phi), np.float32(nw_sig)
         mus[b], phis[b], sigmas[b] = np.float32(nb_mu), np.float32(nb_phi), np.float32(nb_sig)
         last_played[w], last_played[b] = t, t
-        total_games[w] += 1
-        total_games[b] += 1
 
     eval_span = float(last_eval_ts - first_eval_ts) * INV_SECONDS_PER_DAY if first_eval_ts >= 0 else 1.0
     return summarize_player_cohorts(
@@ -137,9 +151,13 @@ def evaluate_rating_period(
         all_ll_sum,
         all_bs_sum,
         all_cnt,
-        cand_min_rd,
+        est_ll_sum,
+        est_bs_sum,
+        est_cnt,
+        rank_ll_sum,
+        rank_bs_sum,
+        rank_cnt,
         ref_min_rd,
-        cand_games_at_min_rd,
         total_log_loss,
         total_brier,
         eval_count,
