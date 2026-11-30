@@ -3,9 +3,9 @@ import os
 import time
 
 import numpy as np
-from scipy.optimize import minimize_scalar
+from scipy.optimize import minimize, minimize_scalar
 
-from color_adv_math import build_quintile_masks, eval_masked_ll
+from color_adv_math import eval_linear_adv_ll, extract_converged_games
 from dataset_loader import prepare_datasets
 from glicko2 import load_encoded_games
 from glicko2_calc import STANDARD_RANKABLE_RD, VARIANT_RANKABLE_RD
@@ -102,40 +102,34 @@ def optimize_color_advantage(
     best_all = float(res_all.x)
     ll_best, bs_best, *_ = eval_adv(best_all)
 
-    q40_mask, nom_mask, q40_elo, q50_elo, q60_elo = build_quintile_masks(
-        white_ids,
-        black_ids,
-        scores,
-        timestamps,
-        n_players,
-        rankable_rd,
-        warmup,
-    )
-    nom_cnt = int(nom_mask.sum())
-    q40_cnt = int(q40_mask.sum())
-
-    best_nom = float("nan")
-    if nom_cnt > 0:
-        res_nom = minimize_scalar(
-            lambda x: eval_masked_ll(white_ids, black_ids, scores, timestamps, n_players, x, nom_mask),
-            bounds=(-15.0, 45.0),
+    # Rating-dependent linear model: ColorAdvantage(R) = alpha + beta * ((mean_elo - 1500) / 100)
+    c_mu_w, c_mu_b, c_phi_b, c_scores = extract_converged_games(white_ids, black_ids, scores, timestamps, n_players, rankable_rd, warmup)
+    n_conv = len(c_scores)
+    alpha_hat = float("nan")
+    beta_hat = float("nan")
+    ll_conv_const = float("nan")
+    ll_conv_lin = float("nan")
+    if n_conv > 0:
+        res_const = minimize_scalar(
+            lambda a: eval_linear_adv_ll(c_mu_w, c_mu_b, c_phi_b, c_scores, a, 0.0),
+            bounds=(-25.0, 55.0),
             method="bounded",
             options={"xatol": 1e-4},
         )
-        best_nom = float(res_nom.x)
-
-    best_q40 = float("nan")
-    if q40_cnt > 0:
-        res_q40 = minimize_scalar(
-            lambda x: eval_masked_ll(white_ids, black_ids, scores, timestamps, n_players, x, q40_mask),
-            bounds=(-15.0, 45.0),
-            method="bounded",
-            options={"xatol": 1e-4},
+        ll_conv_const = float(res_const.fun)
+        res_lin = minimize(
+            lambda p: eval_linear_adv_ll(c_mu_w, c_mu_b, c_phi_b, c_scores, float(p[0]), float(p[1])),
+            x0=np.array([float(res_const.x), 0.0], dtype=np.float64),
+            method="Nelder-Mead",
+            options={"xatol": 1e-4, "fatol": 1e-8},
         )
-        best_q40 = float(res_q40.x)
+        alpha_hat = float(res_lin.x[0])
+        beta_hat = float(res_lin.x[1])
+        ll_conv_lin = float(res_lin.fun)
 
+    est_lk_games = int(elw + eld + ell)
     best_est_lk = float("nan")
-    if est_n > 0:
+    if est_lk_games > 0:
         res_est_lk = minimize_scalar(
             lambda x: _pick(eval_adv, 2, x),
             bounds=_bracket_for_grid(adv_grid, g_est_ll),
@@ -144,8 +138,9 @@ def optimize_color_advantage(
         )
         best_est_lk = float(res_est_lk.x)
 
+    rank_lk_games = int(rlw + rld + rll)
     best_rank_lk = float("nan")
-    if rank_n > 0:
+    if rank_lk_games > 0:
         res_rank_lk = minimize_scalar(
             lambda x: _pick(eval_adv, 3, x),
             bounds=_bracket_for_grid(adv_grid, g_rank_ll),
@@ -157,8 +152,7 @@ def optimize_color_advantage(
     elapsed = time.perf_counter() - t0
     print(
         f"{name:28s} | All={best_all:9.6f}d ({w_all} {d_all} {l_all}) "
-        f"| 1500Q(n={nom_cnt})={best_nom:9.6f}d "
-        f"| Q40-60({q40_elo:.0f}-{q60_elo:.0f},n={q40_cnt})={best_q40:9.6f}d "
+        f"| ConvLin(n={n_conv})={alpha_hat:+.2f} {beta_hat:+.2f}/100Elo (dLL={ll_conv_const - ll_conv_lin:+.6f}) "
         f"| Est(n={est_n})={best_est_lk:9.6f}d ({int(elw)} {int(eld)} {int(ell)}) "
         f"| Rank(n={rank_n})={best_rank_lk:9.6f}d ({int(rlw)} {int(rld)} {int(rll)}) "
         f"| LL: {ll_zero:.6f} -> {ll_best:.6f} ({elapsed:.2f}s)"
@@ -166,13 +160,12 @@ def optimize_color_advantage(
 
     if summary_path:
         all_wdl = f"{w_all:,} {d_all:,} {l_all:,}"
-        nom_str = f"`{best_nom:.6f}d` ({nom_cnt:,})" if nom_cnt > 0 else "—"
-        q40_str = f"`{best_q40:.6f}d` ({q40_elo:.0f}–{q60_elo:.0f}, {q40_cnt:,})" if q40_cnt > 0 else "—"
-        est_lk_str = f"`{best_est_lk:.6f}d` ({int(elw):,} {int(eld):,} {int(ell):,})" if est_n > 0 else "—"
-        rank_lk_str = f"`{best_rank_lk:.6f}d` ({int(rlw):,} {int(rld):,} {int(rll):,})" if rank_n > 0 else "—"
+        lin_str = f"`{alpha_hat:+.2f}` `{beta_hat:+.2f}/100` (`ΔLL={ll_conv_const - ll_conv_lin:+.6f}`, n={n_conv:,})" if n_conv > 0 else "—"
+        est_lk_str = f"`{best_est_lk:.6f}d` ({int(elw):,} {int(eld):,} {int(ell):,})" if est_lk_games > 0 else "—"
+        rank_lk_str = f"`{best_rank_lk:.6f}d` ({int(rlw):,} {int(rld):,} {int(rll):,})" if rank_lk_games > 0 else "—"
         with open(summary_path, "a", encoding="utf-8") as f:
             f.write(
-                f"| `{name}` | {all_wdl} | `{best_all:.6f}d` | {nom_str} | {q40_str} | {est_lk_str} | {rank_lk_str} "
+                f"| `{name}` | {all_wdl} | `{best_all:.6f}d` | {lin_str} | {est_lk_str} | {rank_lk_str} "
                 f"| `{ll_zero:.6f}` -> `{ll_best:.6f}` | `{bs_zero:.6f}` -> `{bs_best:.6f}` |\n"
             )
 
@@ -202,10 +195,10 @@ if __name__ == "__main__":
         with open(args.summary, "a", encoding="utf-8") as f:
             f.write(f"## Glicko-2 ColorAdvantage Derivation (`{part_tag}`)\n\n")
             f.write(
-                "| Dataset | W D L | All Games `ColorAdvantage` | `1500` Quintile | Central Quintile (`Q40–Q60`) "
+                "| Dataset | W D L | All Games `ColorAdvantage` | Converged Linear (`α @ 1500`, `β / +100 Elo`) "
                 "| Established (Locked) | Rankable (Locked) | Log-Loss (`0` -> Optimal) | Brier (`0` -> Optimal) |\n"
             )
-            f.write("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
+            f.write("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
 
     datasets = prepare_datasets(
         targets=targets,
