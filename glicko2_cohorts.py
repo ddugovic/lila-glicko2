@@ -183,8 +183,8 @@ def summarize_player_cohorts(
 ):
     n_players = len(all_cnt)
     n_act = int(np.sum(all_cnt > 0))
-    out_m = np.full(34, np.nan, dtype=np.float64)
-    out_c = np.zeros(24, dtype=np.int64)
+    out_m = np.full(24, np.nan, dtype=np.float64)
+    out_c = np.zeros(22, dtype=np.int64)
     out_m[0] = (total_log_loss / eval_count) if eval_count > 0 else np.nan
     out_m[1] = (total_brier / eval_count) if eval_count > 0 else np.nan
     out_c[0] = eval_count
@@ -241,11 +241,10 @@ def summarize_player_cohorts(
         out_c[7] = tot_r_games
         _write_gpp_quartiles(out_m, 15, r_gpp)
 
-    # All post-warmup active players (unbiased, parameter-independent)
+    # Locked cohorts: fixed Lila (4.665d) players, all post-warmup games
     act_uids = np.empty(n_act, dtype=np.int32)
     p_ll = np.empty(n_act, dtype=np.float64)
     p_bs = np.empty(n_act, dtype=np.float64)
-    p_cnt = np.empty(n_act, dtype=np.int32)
     p_ref_rd = np.empty(n_act, dtype=np.float32)
     p_gpp = np.empty(n_act, dtype=np.float64)
 
@@ -256,27 +255,10 @@ def summarize_player_cohorts(
             act_uids[j] = u
             p_ll[j] = all_ll_sum[u] / c
             p_bs[j] = all_bs_sum[u] / c
-            p_cnt[j] = c
             p_ref_rd[j] = ref_min_rd[u]
             p_gpp[j] = (c / span) * rating_period_days
             j += 1
 
-    # Unfiltered Player-Weighted: All Players (metrics 24..28, counts 22)
-    out_m[24] = float(np.mean(p_ll))
-    out_m[25] = float(np.mean(p_bs))
-    _write_gpp_quartiles(out_m, 26, p_gpp)
-    out_c[22] = int(np.sum(p_cnt))
-
-    # Static-Floor Player-Weighted: Active >= 10 games (metrics 29..33, counts 23)
-    act10_mask = p_cnt >= 10
-    n_act10 = int(np.sum(act10_mask))
-    out_c[23] = n_act10
-    if n_act10 > 0:
-        out_m[29] = float(np.mean(p_ll[act10_mask]))
-        out_m[30] = float(np.mean(p_bs[act10_mask]))
-        _write_gpp_quartiles(out_m, 31, p_gpp[act10_mask])
-
-    # Locked cohorts: fixed Lila (4.665d) players, all post-warmup games
     in_est_lk = np.zeros(n_players, dtype=np.bool_)
     in_rank_lk = np.zeros(n_players, dtype=np.bool_)
 

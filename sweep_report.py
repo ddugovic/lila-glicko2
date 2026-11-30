@@ -17,8 +17,6 @@ def build_cohorts():
     # (title, ll_col, bs_col, cnt_col, games_col, gpp_col, scope)
     return [
         ("Game-Weighted (All Games)", 0, 1, 0, None, None, ""),
-        ("Player-Weighted: All Players", 24, 25, 1, 22, 26, ""),
-        ("Player-Weighted: Active", 29, 30, 23, None, 31, ">=10 games"),
         ("Player-Weighted: Established", 2, 3, 2, 6, 12, "RD<110"),
         ("Player-Weighted: Rankable", 4, 5, 3, 7, 15, "RD-Filtered"),
         ("Player-Weighted: Established", 6, 7, 4, 8, 18, "Locked"),
@@ -127,14 +125,11 @@ def report_sweep_results(
                 "rank_gpp_q25,rank_gpp_q50,rank_gpp_q75,"
                 "est_lk_gpp_q25,est_lk_gpp_q50,est_lk_gpp_q75,"
                 "rank_lk_gpp_q25,rank_lk_gpp_q50,rank_lk_gpp_q75,"
-                "all_p_ll,all_p_brier,all_p_gpp_q25,all_p_gpp_q50,all_p_gpp_q75,"
-                "act10_ll,act10_brier,act10_gpp_q25,act10_gpp_q50,act10_gpp_q75,"
                 "eval_games,all_players,est_players,rankable_players,"
                 "est_locked_players,rankable_locked_players,"
                 "est_games,rankable_games,est_locked_games,rankable_locked_games,"
                 "est_w,est_d,est_l,rankable_w,rankable_d,rankable_l,"
-                "est_locked_w,est_locked_d,est_locked_l,rankable_locked_w,rankable_locked_d,rankable_locked_l,"
-                "all_player_games,act10_players\n"
+                "est_locked_w,est_locked_d,est_locked_l,rankable_locked_w,rankable_locked_d,rankable_locked_l\n"
             )
             for idx, p in enumerate(grid):
                 m_str = ",".join(f"{val:.8f}" for val in metrics[idx])
