@@ -108,7 +108,7 @@ def optimize_color_advantage(
     if med1500_cnt > 0:
         res_1500 = minimize_scalar(
             lambda x: eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, x, rankable_rd, warmup, 1500.0)[0],
-            bounds=_bracket_for_grid(adv_grid, g_ll),
+            bounds=(-15.0, 45.0),
             method="bounded",
             options={"xatol": 1e-4},
         )
@@ -121,7 +121,7 @@ def optimize_color_advantage(
     if pool_med_cnt > 0:
         res_pool = minimize_scalar(
             lambda x: eval_median_band_ll(white_ids, black_ids, scores, timestamps, n_players, x, rankable_rd, warmup, pool_med_elo)[0],
-            bounds=_bracket_for_grid(adv_grid, g_ll),
+            bounds=(-15.0, 45.0),
             method="bounded",
             options={"xatol": 1e-4},
         )
