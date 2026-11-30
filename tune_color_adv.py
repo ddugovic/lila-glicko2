@@ -152,7 +152,7 @@ def optimize_color_advantage(
     elapsed = time.perf_counter() - t0
     print(
         f"{name:28s} | All={best_all:9.6f}d ({w_all} {d_all} {l_all}) "
-        f"| ConvLin(n={n_conv})={alpha_hat:+.2f} {beta_hat:+.2f}/100Elo (dLL={ll_conv_const - ll_conv_lin:+.6f}) "
+        f"| ConvLin(n={n_conv})={alpha_hat:+.6f} {beta_hat:+.6f}/100Elo (dLL={ll_conv_const - ll_conv_lin:+.6f}) "
         f"| Est(n={est_n})={best_est_lk:9.6f}d ({int(elw)} {int(eld)} {int(ell)}) "
         f"| Rank(n={rank_n})={best_rank_lk:9.6f}d ({int(rlw)} {int(rld)} {int(rll)}) "
         f"| LL: {ll_zero:.6f} -> {ll_best:.6f} ({elapsed:.2f}s)"
@@ -160,7 +160,7 @@ def optimize_color_advantage(
 
     if summary_path:
         all_wdl = f"{w_all:,} {d_all:,} {l_all:,}"
-        lin_str = f"`{alpha_hat:+.2f}` `{beta_hat:+.2f}/100` (`ΔLL={ll_conv_const - ll_conv_lin:+.6f}`, n={n_conv:,})" if n_conv > 0 else "—"
+        lin_str = f"`{alpha_hat:+.6f}` `{beta_hat:+.6f}/100` (`ΔLL={ll_conv_const - ll_conv_lin:+.6f}`, n={n_conv:,})" if n_conv > 0 else "—"
         est_lk_str = f"`{best_est_lk:.6f}d` ({int(elw):,} {int(eld):,} {int(ell):,})" if est_lk_games > 0 else "—"
         rank_lk_str = f"`{best_rank_lk:.6f}d` ({int(rlw):,} {int(rld):,} {int(rll):,})" if rank_lk_games > 0 else "—"
         with open(summary_path, "a", encoding="utf-8") as f:
