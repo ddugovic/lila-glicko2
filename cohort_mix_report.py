@@ -62,7 +62,6 @@ def _game_num_to_bucket(g_num: int) -> int:
 def compute_rd_by_game_count(
     white_ids: np.ndarray,
     black_ids: np.ndarray,
-    timestamps: np.ndarray,
     ref_rd_w: np.ndarray,
     ref_rd_b: np.ndarray,
     n_players: int,
@@ -71,7 +70,6 @@ def compute_rd_by_game_count(
 ):
     n_games = len(white_ids)
     games_played = np.zeros(n_players, dtype=np.int32)
-    last_played = np.full(n_players, -1, dtype=np.int32)
 
     # First pass: count post-warmup player-games per bucket
     b_counts = np.zeros(N_BUCKETS, dtype=np.int64)
@@ -83,14 +81,13 @@ def compute_rd_by_game_count(
             b_counts[_game_num_to_bucket(games_played[w])] += 1
             b_counts[_game_num_to_bucket(games_played[b])] += 1
 
-    # Allocate flat arrays for exact quantile computation per bucket
+    # Allocate flat array for exact RD quantile computation per bucket
     offsets = np.zeros(N_BUCKETS + 1, dtype=np.int64)
     for k in range(N_BUCKETS):
         offsets[k + 1] = offsets[k] + b_counts[k]
 
     tot_pg = int(offsets[N_BUCKETS])
     rd_flat = np.empty(tot_pg, dtype=np.float32)
-    dt_flat = np.empty(tot_pg, dtype=np.float32)
     rank_cnt = np.zeros(N_BUCKETS, dtype=np.int64)
     est_cnt = np.zeros(N_BUCKETS, dtype=np.int64)
     prov_cnt = np.zeros(N_BUCKETS, dtype=np.int64)
@@ -99,20 +96,15 @@ def compute_rd_by_game_count(
     cursors = offsets[:-1].copy()
 
     for i in range(n_games):
-        w, b, t = white_ids[i], black_ids[i], timestamps[i]
+        w, b = white_ids[i], black_ids[i]
         games_played[w] += 1
         games_played[b] += 1
-
-        dt_w = float(t - last_played[w]) / 86400.0 if last_played[w] >= 0 else np.nan
-        dt_b = float(t - last_played[b]) / 86400.0 if last_played[b] >= 0 else np.nan
-        last_played[w], last_played[b] = t, t
 
         if i >= warmup_games:
             bw = _game_num_to_bucket(games_played[w])
             rw = float(ref_rd_w[i])
             pos_w = cursors[bw]
             rd_flat[pos_w] = np.float32(rw)
-            dt_flat[pos_w] = np.float32(dt_w)
             cursors[bw] = pos_w + 1
             if rw <= rankable_rd:
                 rank_cnt[bw] += 1
@@ -125,7 +117,6 @@ def compute_rd_by_game_count(
             rb = float(ref_rd_b[i])
             pos_b = cursors[bb]
             rd_flat[pos_b] = np.float32(rb)
-            dt_flat[pos_b] = np.float32(dt_b)
             cursors[bb] = pos_b + 1
             if rb <= rankable_rd:
                 rank_cnt[bb] += 1
@@ -134,21 +125,17 @@ def compute_rd_by_game_count(
             else:
                 prov_cnt[bb] += 1
 
-    # stats: [rd_q25, rd_q50, rd_q75, dt_q50]
-    stats = np.full((N_BUCKETS, 4), np.nan, dtype=np.float64)
+    # rd_quartiles: [rd_q25, rd_q50, rd_q75]
+    rd_quartiles = np.full((N_BUCKETS, 3), np.nan, dtype=np.float64)
     for k in range(N_BUCKETS):
         s, e = offsets[k], offsets[k + 1]
         if e > s:
             q25, q50, q75 = np.quantile(rd_flat[s:e].astype(np.float64), np.array([0.25, 0.50, 0.75]))
-            stats[k, 0] = q25
-            stats[k, 1] = q50
-            stats[k, 2] = q75
-            dt_slice = dt_flat[s:e]
-            valid_dt = dt_slice[~np.isnan(dt_slice)]
-            if len(valid_dt) > 0:
-                stats[k, 3] = float(np.median(valid_dt.astype(np.float64)))
+            rd_quartiles[k, 0] = q25
+            rd_quartiles[k, 1] = q50
+            rd_quartiles[k, 2] = q75
 
-    return b_counts, rank_cnt, est_cnt, prov_cnt, stats
+    return b_counts, rank_cnt, est_cnt, prov_cnt, rd_quartiles
 
 
 def format_rd_table_md(
@@ -159,25 +146,24 @@ def format_rd_table_md(
     rank_cnt: np.ndarray,
     est_cnt: np.ndarray,
     prov_cnt: np.ndarray,
-    stats: np.ndarray,
+    rd_quartiles: np.ndarray,
 ) -> str:
     tot_pg = int(b_counts.sum())
     lines = [
         f"### Pre-Game RD vs. Game Count: `{label}` (warmup={warmup:,}, rankable_rd<={rankable_rd:.0f}, {tot_pg:,} player-games)\n",
-        "| Game # | Player-Games | Share | Pre-Game RD (Q25/50/75) | Median Idle (days) | Rankable | Established | Provisional |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| Game # | Player-Games | Share | Pre-Game RD (Q25/50/75) | Rankable | Established | Provisional |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for k, b_label in enumerate(BUCKET_LABELS):
         n = int(b_counts[k])
         if n == 0:
             continue
         share = 100.0 * n / tot_pg if tot_pg > 0 else 0.0
-        q25, q50, q75, dt_med = stats[k]
-        dt_str = f"`{dt_med:.2f}d`" if not np.isnan(dt_med) else "`—`"
+        q25, q50, q75 = rd_quartiles[k]
         r_pct = 100.0 * rank_cnt[k] / n
         e_pct = 100.0 * est_cnt[k] / n
         p_pct = 100.0 * prov_cnt[k] / n
-        lines.append(f"| `{b_label}` | `{n:,}` | `{share:.1f}%` | `{q25:.1f} / {q50:.1f} / {q75:.1f}` | {dt_str} | `{r_pct:.1f}%` | `{e_pct:.1f}%` | `{p_pct:.1f}%` |")
+        lines.append(f"| `{b_label}` | `{n:,}` | `{share:.1f}%` | `{q25:.1f} / {q50:.1f} / {q75:.1f}` | `{r_pct:.1f}%` | `{e_pct:.1f}%` | `{p_pct:.1f}%` |")
     lines.append("")
     return "\n".join(lines)
 
@@ -241,10 +227,9 @@ def main():
             white_adv_elo=white_adv,
             warmup_games=warmup,
         )
-        b_counts, rank_cnt, est_cnt, prov_cnt, stats = compute_rd_by_game_count(
+        b_counts, rank_cnt, est_cnt, prov_cnt, rd_quartiles = compute_rd_by_game_count(
             white_ids,
             black_ids,
-            timestamps,
             ref_rd_w,
             ref_rd_b,
             n_players,
@@ -253,7 +238,7 @@ def main():
         )
         print(f"Computed RD vs. game count for {label} in {time.perf_counter() - t0:.2f}s")
 
-        md = format_rd_table_md(label, warmup, rankable_rd, b_counts, rank_cnt, est_cnt, prov_cnt, stats) + "\n"
+        md = format_rd_table_md(label, warmup, rankable_rd, b_counts, rank_cnt, est_cnt, prov_cnt, rd_quartiles) + "\n"
         print(md)
         if args.summary:
             with open(args.summary, "a", encoding="utf-8") as f:
