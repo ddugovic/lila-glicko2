@@ -32,7 +32,7 @@ def load_encoded_games(parquet_path: str):
     try:
         con.execute(f"""
             CREATE TEMP TABLE players AS
-            SELECT username, (ROW_NUMBER() OVER () - 1)::INTEGER AS id
+            SELECT username, (ROW_NUMBER() OVER (ORDER BY username) - 1)::INTEGER AS id
             FROM (
                 SELECT white AS username FROM '{parquet_path}'
                 UNION
