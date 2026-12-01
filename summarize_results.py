@@ -45,13 +45,19 @@ def main():
         if not rows:
             continue
 
-        dataset = rows[0]["dataset"]
+        first_row = next(iter(rows))
+        dataset = first_row["dataset"]
+        if path.endswith("_adv0_sweep.csv"):
+            dataset = f"{dataset} (adv=0)"
+        elif "white_adv_elo" in first_row:
+            dataset = f"{dataset} (adv=+{float(first_row['white_adv_elo']):.2f})"
+
         periods = np.array([float(r["period_days"]) for r in rows], dtype=float)
         lila_matches = np.flatnonzero(np.isclose(periods, LILA_RATING_PERIOD_DAYS, atol=1e-4))
-        lila_idx = int(lila_matches[0]) if len(lila_matches) > 0 else None
+        lila_idx = int(next(iter(lila_matches))) if len(lila_matches) > 0 else None
 
         for title, ll_col, bs_col, cnt_col, unit_lbl in COHORTS:
-            if ll_col not in rows[0]:
+            if ll_col not in first_row:
                 continue
             ll = np.array([float(r[ll_col]) for r in rows], dtype=float)
             bs = np.array([float(r[bs_col]) for r in rows], dtype=float)

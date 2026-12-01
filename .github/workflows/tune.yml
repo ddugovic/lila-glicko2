@@ -59,6 +59,11 @@ on:
         description: "Optional minimum idle gap in days before scoring (e.g., 1.0)"
         required: false
         default: "0"
+      compare_zero_adv:
+        description: "Also run white_adv=0.0 sweep alongside ColorAdvantage"
+        required: false
+        default: true
+        type: boolean
 
 env:
   PYTHONUNBUFFERED: "1"
@@ -148,6 +153,9 @@ jobs:
           if [ "${{ github.event.inputs.min_idle_days }}" != "0" ]; then
             SWEEP_ARGS+=(--min-idle-days "${{ github.event.inputs.min_idle_days }}")
           fi
+          if [ "${{ github.event.inputs.compare_zero_adv }}" != "false" ]; then
+            SWEEP_ARGS+=(--compare-zero-adv)
+          fi
           python3 batch_sweep.py "${SWEEP_ARGS[@]}"
       - name: Upload sweep CSV artifacts
         if: always()
@@ -224,6 +232,9 @@ jobs:
           SWEEP_ARGS=("${BASE_ARGS[@]}")
           if [ "${{ github.event.inputs.min_idle_days }}" != "0" ]; then
             SWEEP_ARGS+=(--min-idle-days "${{ github.event.inputs.min_idle_days }}")
+          fi
+          if [ "${{ github.event.inputs.compare_zero_adv }}" != "false" ]; then
+            SWEEP_ARGS+=(--compare-zero-adv)
           fi
           python3 batch_sweep.py "${SWEEP_ARGS[@]}"
       - name: Upload sweep CSV artifacts
