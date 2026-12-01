@@ -36,6 +36,11 @@ def _expand_year_months(partitions: list[str]) -> list[str]:
     return month_list
 
 
+def hive_parquet_path(category: str, year_month: str, speed: str, base_dir: str = "data") -> str:
+    year, _, month = year_month.partition("-")
+    return os.path.join(base_dir, category, f"year={year}", f"month={month.zfill(2)}", f"{speed}.parquet")
+
+
 def _stream_single_month(
     category: str,
     year_month: str,
@@ -49,7 +54,7 @@ def _stream_single_month(
     """Worker function: streams one YYYY-MM .pgn.zst into per-speed temp Parquet files."""
     url = lichess_db_url(category, year_month)
     t_month = time.perf_counter()
-    print(f"  [start] Streaming {category} {year_month}...")
+    print(f"  [start] Streaming {category} {year_month} ({', '.join(sorted(wanted_speeds))})...")
     buffers: dict[str, list[list]] = {s: [[] for _ in range(7)] for s in wanted_speeds}
     writers: dict[str, pq.ParquetWriter] = {}
     written_paths: dict[str, str] = {}
@@ -126,11 +131,13 @@ def prepare_datasets_from_lichess(
     refresh: bool = False,
     batch_size: int = 500_000,
     max_workers: int = 4,
-) -> dict[tuple[str, str], tuple[str, str]]:
-    """Streams .pgn.zst dumps from database.lichess.org into sorted ZSTD Parquet files."""
+    base_dir: str = "data",
+) -> dict[tuple[str, str], tuple[str, list[str]]]:
+    """Streams .pgn.zst dumps from database.lichess.org into Hive-partitioned ZSTD Parquet shards."""
     all_year_months = _expand_year_months(partitions)
-    ready: dict[tuple[str, str], tuple[str, str]] = {}
-    by_cat: dict[str, list[tuple[str, str, str, str, list[str]]]] = defaultdict(list)
+    ready: dict[tuple[str, str], tuple[str, list[str]]] = {}
+    target_months: dict[tuple[str, str], list[str]] = {}
+    missing_by_cat_month: dict[tuple[str, str], set[str]] = defaultdict(set)
 
     for cat, speed in targets:
         earliest = first_available_month(cat, speed)
@@ -142,90 +149,85 @@ def prepare_datasets_from_lichess(
         if not active_months:
             continue
 
-        label = make_label(cat, speed, part_tag, date_tag)
-        out_path = f"{label}_rd_tuning.parquet"
-        if not refresh and os.path.exists(out_path):
-            print(f"Using cached Parquet file: {out_path}")
-            ready[(cat, speed)] = (label, out_path)
-            continue
-        by_cat[cat].append((cat, speed, label, out_path, active_months))
+        target_months[(cat, speed)] = active_months
+        for ym in active_months:
+            out_path = hive_parquet_path(cat, ym, speed, base_dir=base_dir)
+            if refresh or not os.path.exists(out_path):
+                missing_by_cat_month[(cat, ym)].add(speed)
 
-    if not by_cat:
-        return ready
+    if missing_by_cat_month:
+        con = duckdb.connect()
+        con.execute("SET memory_limit = '8GB';")
+        con.execute("SET temp_directory = '/tmp/duckdb_spill';")
+        con.execute("SET preserve_insertion_order = false;")
 
-    con = duckdb.connect()
-    con.execute("SET memory_limit = '8GB';")
-    con.execute("SET temp_directory = '/tmp/duckdb_spill';")
-    con.execute("SET preserve_insertion_order = false;")
+        try:
+            by_cat: dict[str, list[tuple[str, set[str]]]] = defaultdict(list)
+            for (cat, ym), speeds in sorted(missing_by_cat_month.items()):
+                by_cat[cat].append((ym, speeds))
 
-    try:
-        for cat, cat_targets in by_cat.items():
-            needed_months = sorted({year_month for _, _, _, _, months in cat_targets for year_month in months})
-            wanted_speeds = {speed for _, speed, _, _, _ in cat_targets}
-            include_realtime = "realtime" in wanted_speeds
-            desc = ", ".join(f"{c}/{s}" for c, s, _, _, _ in cat_targets)
-            workers = min(max_workers, len(needed_months))
-            print(f"Streaming {len(needed_months)} month(s) from database.lichess.org for [{desc}] ({workers} workers)...")
-            t0 = time.perf_counter()
-            parts_by_speed: dict[str, list[str]] = defaultdict(list)
+            for cat, month_jobs in by_cat.items():
+                workers = min(max_workers, len(month_jobs))
+                print(f"Streaming {len(month_jobs)} missing month(s) from database.lichess.org for [{cat}] ({workers} workers)...")
+                t0 = time.perf_counter()
 
-            try:
                 with ProcessPoolExecutor(max_workers=workers) as pool:
-                    futures = [
+                    future_to_meta = {
                         pool.submit(
                             _stream_single_month,
                             cat,
-                            year_month,
+                            ym,
                             m_idx,
                             wanted_speeds,
-                            include_realtime,
+                            "realtime" in wanted_speeds,
                             start_date,
                             end_date,
                             batch_size,
-                        )
-                        for m_idx, year_month in enumerate(needed_months, 1)
-                    ]
-                    for fut in as_completed(futures):
-                        for spd, p_path in fut.result().items():
-                            parts_by_speed[spd].append(p_path)
+                        ): (ym, wanted_speeds)
+                        for m_idx, (ym, wanted_speeds) in enumerate(month_jobs, 1)
+                    }
+                    for fut in as_completed(future_to_meta):
+                        ym, wanted_speeds = future_to_meta[fut]
+                        written_map = fut.result()
+                        for spd in sorted(wanted_speeds):
+                            tmp_path = written_map.get(spd)
+                            if not tmp_path:
+                                continue
+                            out_path = hive_parquet_path(cat, ym, spd, base_dir=base_dir)
+                            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+                            try:
+                                con.execute(f"""
+                                    COPY (SELECT * FROM '{tmp_path}' ORDER BY timestamp ASC)
+                                    TO '{out_path}' (FORMAT PARQUET, COMPRESSION ZSTD);
+                                """)
+                                (count,) = con.execute(f"SELECT COUNT(*) FROM '{out_path}'").fetchone()
+                                if count == 0:
+                                    os.remove(out_path)
+                                else:
+                                    print(f"  Saved {count:,} {cat}/{spd} games -> {out_path}")
+                            finally:
+                                if os.path.exists(tmp_path):
+                                    os.remove(tmp_path)
 
-                for _, speed, label, out_path, _ in cat_targets:
-                    plist = sorted(parts_by_speed[speed])
-                    if not plist:
-                        print(f"  Skipping {cat}/{speed}: 0 games matched.")
-                        continue
-                    try:
-                        con.execute(f"""
-                            COPY (SELECT * FROM read_parquet({plist}) ORDER BY timestamp ASC)
-                            TO '{out_path}' (FORMAT PARQUET, COMPRESSION ZSTD);
-                        """)
-                    finally:
-                        for p in plist:
-                            if os.path.exists(p):
-                                os.remove(p)
+                print(f"Finished {cat} extraction in {time.perf_counter() - t0:.2f}s")
+        finally:
+            con.close()
 
-                    count, first_ts, last_ts = con.execute(f"SELECT COUNT(*), MIN(to_timestamp(timestamp)), MAX(to_timestamp(timestamp)) FROM '{out_path}'").fetchone()
-                    if count == 0:
-                        os.remove(out_path)
-                        print(f"  Skipping {cat}/{speed}: 0 games matched.")
-                    else:
-                        print(f"  Saved {count:,} {cat}/{speed} games ({first_ts} to {last_ts})")
-                        ready[(cat, speed)] = (label, out_path)
-            finally:
-                for plist in parts_by_speed.values():
-                    for p in plist:
-                        if os.path.exists(p):
-                            os.remove(p)
-
-            print(f"Finished {cat} extraction in {time.perf_counter() - t0:.2f}s")
-    finally:
-        con.close()
+    for (cat, speed), active_months in target_months.items():
+        label = make_label(cat, speed, part_tag, date_tag)
+        paths = [hive_parquet_path(cat, ym, speed, base_dir=base_dir) for ym in active_months]
+        existing = [p for p in paths if os.path.exists(p)]
+        if not existing:
+            print(f"  Skipping {cat}/{speed}: 0 games matched.")
+            continue
+        print(f"[{cat}/{speed}] Ready with {len(existing)} Hive partition(s) ({existing[0]} .. {existing[-1]})")
+        ready[(cat, speed)] = (label, existing)
 
     return ready
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Prepare Glicko-2 Parquet datasets from database.lichess.org.")
+    parser = argparse.ArgumentParser(description="Prepare Hive-partitioned Glicko-2 Parquet datasets from database.lichess.org.")
     parser.add_argument("--category", type=str, nargs="+", default=["all"])
     parser.add_argument("--speed", type=str, nargs="+", default=None)
     parser.add_argument("--partitions", type=str, nargs="+", default=["2013"])

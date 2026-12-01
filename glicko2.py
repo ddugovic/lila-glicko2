@@ -22,8 +22,9 @@ def format_duration(seconds: float) -> str:
     return f"{seconds / 3600.0:.2f} hr"
 
 
-def load_encoded_games(parquet_path: str):
+def load_encoded_games(parquet_path: str | list[str]):
     """Factorizes white/black usernames into contiguous 0-based int32 IDs inside DuckDB."""
+    src_sql = f"'{parquet_path}'" if isinstance(parquet_path, str) else f"read_parquet({parquet_path!r})"
     con = duckdb.connect()
     con.execute("SET memory_limit = '12GB';")
     con.execute("SET temp_directory = '/tmp/duckdb_spill';")
@@ -34,9 +35,9 @@ def load_encoded_games(parquet_path: str):
             CREATE TEMP TABLE players AS
             SELECT username, (ROW_NUMBER() OVER (ORDER BY username) - 1)::INTEGER AS id
             FROM (
-                SELECT white AS username FROM '{parquet_path}'
+                SELECT white AS username FROM {src_sql}
                 UNION
-                SELECT black AS username FROM '{parquet_path}'
+                SELECT black AS username FROM {src_sql}
             );
         """)
         (n_players,) = con.execute("SELECT COUNT(*) FROM players").fetchone()
@@ -47,7 +48,7 @@ def load_encoded_games(parquet_path: str):
                 pb.id AS black_id,
                 g.score::FLOAT AS score,
                 g.timestamp::INTEGER AS timestamp
-            FROM '{parquet_path}' g
+            FROM {src_sql} g
             JOIN players pw ON g.white = pw.username
             JOIN players pb ON g.black = pb.username
             ORDER BY g.timestamp ASC
