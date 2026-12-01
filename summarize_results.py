@@ -1,5 +1,6 @@
 import csv
 import glob
+import json
 import math
 import os
 
@@ -22,18 +23,35 @@ def delta_elo(delta_ll: float) -> float:
     return (400.0 / math.log(10.0)) * math.sqrt(2.0 * delta_ll)
 
 
-def _infer_color_adv(dataset: str, first_row: dict[str, str]) -> float:
-    if "white_adv_elo" in first_row and first_row["white_adv_elo"] != "":
-        return float(first_row["white_adv_elo"])
-    base = dataset.partition("_")
+def _infer_static_adv(dataset: str) -> float:
+    base, _, _ = dataset.partition("_")
     for key in sorted(COLOR_ADV_ELO, key=len, reverse=True):
         if base == key or base.endswith(f"_{key}"):
             return float(COLOR_ADV_ELO[key])
     return 0.0
 
 
+def _format_dataset_label(dataset: str, path: str, first_row: dict[str, str], derived_map: dict[str, float]) -> str:
+    if path.endswith("_adv0_sweep.csv"):
+        return f"{dataset} (adv=0)"
+    if path.endswith("_dynamic_sweep.csv"):
+        if dataset in derived_map:
+            return f"{dataset} (dynamic={derived_map[dataset]:+.2f})"
+        return f"{dataset} (dynamic)"
+    if path.endswith("_static_sweep.csv"):
+        adv = float(first_row["white_adv_elo"]) if first_row.get("white_adv_elo") else _infer_static_adv(dataset)
+        return f"{dataset} (static={adv:+.2f})"
+    adv = float(first_row["white_adv_elo"]) if first_row.get("white_adv_elo") else _infer_static_adv(dataset)
+    return f"{dataset} (adv={adv:+.2f})" if abs(adv) > 1e-6 else f"{dataset} (adv=0)"
+
+
 def main():
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    derived_map: dict[str, float] = {}
+    for jpath in glob.glob("**/color_adv_derived.json", recursive=True):
+        with open(jpath, encoding="utf-8") as f:
+            derived_map.update(json.load(f))
+
     csv_files = sorted(glob.glob("**/*_sweep.csv", recursive=True), key=os.path.basename)
     if not csv_files:
         msg = "No `*_sweep.csv` artifacts were produced by any sweep job.\n"
@@ -56,12 +74,8 @@ def main():
             continue
 
         first_row = next(iter(rows))
-        dataset = first_row["dataset"]
-        if path.endswith("_adv0_sweep.csv"):
-            dataset = f"{dataset} (adv=0)"
-        else:
-            adv = _infer_color_adv(dataset, first_row)
-            dataset = f"{dataset} (adv=+{adv:.2f})" if abs(adv) > 1e-9 else f"{dataset} (adv=0)"
+        raw_dataset = first_row["dataset"]
+        dataset = _format_dataset_label(raw_dataset, path, first_row, derived_map)
 
         periods = np.array([float(r["period_days"]) for r in rows], dtype=float)
         lila_matches = np.flatnonzero(np.isclose(periods, LILA_RATING_PERIOD_DAYS, atol=1e-4))

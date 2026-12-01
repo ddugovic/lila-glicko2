@@ -162,7 +162,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: sweep-standard
-          path: "*_sweep.csv"
+          path: |
+            *_sweep.csv
+            color_adv_derived.json
           if-no-files-found: ignore
 
   prepare-matrix:
@@ -242,7 +244,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: sweep-${{ matrix.variant }}
-          path: "*_sweep.csv"
+          path: |
+            *_sweep.csv
+            color_adv_derived.json
           if-no-files-found: ignore
 
   summarize:

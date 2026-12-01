@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import time
 
@@ -169,6 +170,8 @@ def optimize_color_advantage(
                 f"| `{ll_zero:.6f}` -> `{ll_best:.6f}` | `{bs_zero:.6f}` -> `{bs_best:.6f}` |\n"
             )
 
+    return best_all
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Derive exact Glicko-2 White ColorAdvantage (Elo) via Brent MLE.")
@@ -220,8 +223,18 @@ if __name__ == "__main__":
             )
             f.write("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
 
+    derived_map: dict[str, float] = {}
+    if os.path.exists("color_adv_derived.json"):
+        with open("color_adv_derived.json", encoding="utf-8") as f:
+            derived_map.update(json.load(f))
+
     for cat, speed in targets:
         if (cat, speed) in datasets:
             label, path = datasets[(cat, speed)]
             rank_rd = STANDARD_RANKABLE_RD if cat == "standard" else VARIANT_RANKABLE_RD
-            optimize_color_advantage(label, path, rank_rd, warmup_days=args.warmup_days, summary_path=args.summary)
+            derived_adv = optimize_color_advantage(label, path, rank_rd, warmup_days=args.warmup_days, summary_path=args.summary)
+            derived_map[label] = derived_adv
+
+    if derived_map:
+        with open("color_adv_derived.json", "w", encoding="utf-8") as f:
+            json.dump(derived_map, f, indent=2, sort_keys=True)

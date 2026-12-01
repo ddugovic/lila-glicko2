@@ -1,5 +1,6 @@
 import argparse
 import gc
+import json
 import os
 import time
 
@@ -30,25 +31,30 @@ def run_sweep(
     path: str | list[str],
     grid: np.ndarray,
     rankable_rd: float = STANDARD_RANKABLE_RD,
-    white_adv_values: list[float] | None = None,
+    adv_runs: list[tuple[str, float]] | None = None,
     warmup_days: float | None = None,
     min_idle_days: float = 0.0,
     summary_path: str | None = None,
     csv_prefix: str | None = None,
     top_k: int = 5,
 ):
-    if white_adv_values is None:
-        white_adv_values = [0.0]
+    if adv_runs is None:
+        adv_runs = [("adv0", 0.0)]
 
     print(f"\n=== Dataset: {name} ({path}) ===")
     t0 = time.perf_counter()
     white_ids, black_ids, scores, timestamps, n_players = load_encoded_games(path)
     print(f"Loaded {len(scores):,} games ({n_players:,} players) in {time.perf_counter() - t0:.2f}s")
 
-    warmup = int(np.searchsorted(timestamps, int(timestamps[0]) + int(round(warmup_days * 86400.0)))) if warmup_days is not None else min(500_000, len(scores) // 10)
+    warmup = (
+        int(np.searchsorted(timestamps, int(next(iter(timestamps))) + int(round(warmup_days * 86400.0)))) if warmup_days is not None else min(500_000, len(scores) // 10)
+    )
 
-    for adv_elo in white_adv_values:
-        print(f"Warmup: {warmup:,} games | Min idle: {min_idle_days:.2f}d | Rankable RD <= {rankable_rd:.0f} | White adv: +{adv_elo:.2f} Elo | Grid points: {len(grid)}")
+    for tag, adv_elo in adv_runs:
+        print(
+            f"Warmup: {warmup:,} games | Min idle: {min_idle_days:.2f}d | Rankable RD <= {rankable_rd:.0f} "
+            f"| White adv ({tag}): +{adv_elo:.2f} Elo | Grid points: {len(grid)}"
+        )
 
         t1 = time.perf_counter()
         metrics, counts = sweep_rating_periods(
@@ -65,10 +71,7 @@ def run_sweep(
         )
         elapsed = time.perf_counter() - t1
 
-        csv_path = None
-        if csv_prefix:
-            suffix = "_adv0" if len(white_adv_values) > 1 and adv_elo == 0.0 else ""
-            csv_path = f"{csv_prefix}{suffix}_sweep.csv"
+        csv_path = f"{csv_prefix}_{tag}_sweep.csv" if csv_prefix else None
 
         report_sweep_results(
             name=name,
@@ -113,7 +116,7 @@ def main():
     parser.add_argument(
         "--compare-zero-adv",
         action="store_true",
-        help="Run both white_adv=0.0 and the active ColorAdvantage in a single dataset load",
+        help="Run white_adv=0.0 alongside static and derived ColorAdvantage values in a single dataset load",
     )
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--list-partitions", action="store_true")
@@ -125,6 +128,11 @@ def main():
     if args.list_partitions:
         list_available_partitions(targets, hf_token=os.environ.get("HF_TOKEN"))
         raise SystemExit(0)
+
+    derived_map: dict[str, float] = {}
+    if os.path.exists("color_adv_derived.json"):
+        with open("color_adv_derived.json", encoding="utf-8") as f:
+            derived_map = json.load(f)
 
     partitions = expand_partitions(args.partitions)
     print(f"Numba parallel worker threads: {active_numba_threads()}")
@@ -151,15 +159,25 @@ def main():
             if (cat, speed) in datasets:
                 label, parquet_path = datasets[(cat, speed)]
                 rankable_rd = STANDARD_RANKABLE_RD if cat == "standard" else VARIANT_RANKABLE_RD
-                default_adv = COLOR_ADV_ELO.get(speed, COLOR_ADV_ELO.get(cat, 0.0))
-                white_adv = args.white_adv_elo if args.white_adv_elo is not None else default_adv
-                adv_list = [0.0, white_adv] if (args.compare_zero_adv and abs(white_adv) > 1e-9) else [white_adv]
+                default_adv = float(COLOR_ADV_ELO.get(speed, COLOR_ADV_ELO.get(cat, 0.0)))
+                static_adv = float(args.white_adv_elo) if args.white_adv_elo is not None else default_adv
+
+                adv_runs: list[tuple[str, float]] = []
+                if args.compare_zero_adv:
+                    adv_runs.append(("adv0", 0.0))
+                if not adv_runs or abs(static_adv) > 1e-6:
+                    adv_runs.append(("static", static_adv))
+                if label in derived_map and derived_map[label] is not None:
+                    dyn_adv = float(derived_map[label])
+                    if all(abs(dyn_adv - existing) > 1e-4 for _, existing in adv_runs):
+                        adv_runs.append(("dynamic", dyn_adv))
+
                 run_sweep(
                     label,
                     parquet_path,
                     grid,
                     rankable_rd=rankable_rd,
-                    white_adv_values=adv_list,
+                    adv_runs=adv_runs,
                     warmup_days=args.warmup_days,
                     min_idle_days=args.min_idle_days,
                     summary_path=args.summary,
