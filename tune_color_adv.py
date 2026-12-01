@@ -211,6 +211,15 @@ if __name__ == "__main__":
         hf_token=os.environ.get("HF_TOKEN"),
         source=args.source,
     )
+    if args.summary and datasets:
+        with open(args.summary, "a", encoding="utf-8") as f:
+            f.write(f"## Glicko-2 ColorAdvantage Derivation (`{part_tag}`)\n\n")
+            f.write(
+                "| Dataset | W D L | All Games `ColorAdvantage` | Converged Linear (`α @ 1500`, `β / +100 Elo`) "
+                "| Established (Locked) | Rankable (Locked) | Log-Loss (`0` -> Optimal) | Brier (`0` -> Optimal) |\n"
+            )
+            f.write("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
+
     for cat, speed in targets:
         if (cat, speed) in datasets:
             label, path = datasets[(cat, speed)]
