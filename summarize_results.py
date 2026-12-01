@@ -32,17 +32,17 @@ def _infer_static_adv(dataset: str) -> float:
 
 
 def _format_dataset_label(dataset: str, path: str, first_row: dict[str, str], derived_map: dict[str, float]) -> str:
-    if path.endswith("_adv0_sweep.csv"):
-        return f"{dataset} (adv=0)"
-    if path.endswith("_dynamic_sweep.csv"):
-        if dataset in derived_map:
-            return f"{dataset} (dynamic={derived_map[dataset]:+.2f})"
-        return f"{dataset} (dynamic)"
+    if path.endswith("_zero_sweep.csv"):
+        return f"{dataset} (zero=+0.00)"
     if path.endswith("_static_sweep.csv"):
         adv = float(first_row["white_adv_elo"]) if first_row.get("white_adv_elo") else _infer_static_adv(dataset)
         return f"{dataset} (static={adv:+.2f})"
+    if path.endswith("_empirical_sweep.csv"):
+        if dataset in derived_map and derived_map[dataset] is not None:
+            return f"{dataset} (empirical={float(derived_map[dataset]):+.2f})"
+        return f"{dataset} (empirical)"
     adv = float(first_row["white_adv_elo"]) if first_row.get("white_adv_elo") else _infer_static_adv(dataset)
-    return f"{dataset} (adv={adv:+.2f})" if abs(adv) > 1e-6 else f"{dataset} (adv=0)"
+    return f"{dataset} (adv={adv:+.2f})"
 
 
 def main():

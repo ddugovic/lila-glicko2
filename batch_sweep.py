@@ -39,7 +39,7 @@ def run_sweep(
     top_k: int = 5,
 ):
     if adv_runs is None:
-        adv_runs = [("adv0", 0.0)]
+        adv_runs = [("zero", 0.0)]
 
     print(f"\n=== Dataset: {name} ({path}) ===")
     t0 = time.perf_counter()
@@ -53,7 +53,7 @@ def run_sweep(
     for tag, adv_elo in adv_runs:
         print(
             f"Warmup: {warmup:,} games | Min idle: {min_idle_days:.2f}d | Rankable RD <= {rankable_rd:.0f} "
-            f"| White adv ({tag}): +{adv_elo:.2f} Elo | Grid points: {len(grid)}"
+            f"| White adv ({tag}): {adv_elo:+.2f} Elo | Grid points: {len(grid)}"
         )
 
         t1 = time.perf_counter()
@@ -111,12 +111,12 @@ def main():
         "--white-adv-elo",
         type=float,
         default=None,
-        help="Override White advantage in Elo (defaults to COLOR_ADV_ELO map)",
+        help="Override static White advantage in Elo (defaults to COLOR_ADV_ELO map)",
     )
     parser.add_argument(
         "--compare-zero-adv",
         action="store_true",
-        help="Run white_adv=0.0 alongside static and derived ColorAdvantage values in a single dataset load",
+        help="Run white_adv=0.0 alongside static and empirical ColorAdvantage values in a single dataset load",
     )
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--list-partitions", action="store_true")
@@ -163,14 +163,14 @@ def main():
                 static_adv = float(args.white_adv_elo) if args.white_adv_elo is not None else default_adv
 
                 adv_runs: list[tuple[str, float]] = []
-                if args.compare_zero_adv:
-                    adv_runs.append(("adv0", 0.0))
-                if not adv_runs or abs(static_adv) > 1e-6:
+                if args.compare_zero_adv or abs(static_adv) <= 1e-6:
+                    adv_runs.append(("zero", 0.0))
+                if abs(static_adv) > 1e-6:
                     adv_runs.append(("static", static_adv))
                 if label in derived_map and derived_map[label] is not None:
-                    dyn_adv = float(derived_map[label])
-                    if all(abs(dyn_adv - existing) > 1e-4 for _, existing in adv_runs):
-                        adv_runs.append(("dynamic", dyn_adv))
+                    emp_adv = float(derived_map[label])
+                    if all(abs(emp_adv - existing) > 1e-4 for _, existing in adv_runs):
+                        adv_runs.append(("empirical", emp_adv))
 
                 run_sweep(
                     label,
