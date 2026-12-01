@@ -115,11 +115,15 @@ def optimize_color_advantage(
             options={"xatol": 1e-3},
         )
         ll_conv_const = float(res_const.fun)
+        a0 = float(res_const.x)
+        init_simplex = np.array([a0, 0.0]) + [[0.0, -1.5], [2.0, 0.0], [0.0, 1.5]]
         res_lin = minimize(
-            lambda p: eval_linear_adv_sim(white_ids, black_ids, scores, timestamps, ref_rd_w, ref_rd_b, n_players, rankable_rd, warmup, float(p[0]), float(p[1]))[0],
-            x0=np.array([float(res_const.x), 0.0], dtype=np.float64),
+            lambda p: eval_linear_adv_sim(
+                white_ids, black_ids, scores, timestamps, ref_rd_w, ref_rd_b, n_players, rankable_rd, warmup, float(p), float(p)
+            ),
+            x0=[a0, 0.0],
             method="Nelder-Mead",
-            options={"xatol": 1e-3, "fatol": 1e-7},
+            options={"initial_simplex": init_simplex, "xatol": 1e-3, "fatol": 1e-7},
         )
         alpha_hat = float(res_lin.x[0])
         beta_hat = float(res_lin.x[1])
