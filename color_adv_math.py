@@ -35,6 +35,9 @@ def eval_linear_adv_sim(
 ) -> tuple[float, int]:
     """Simulates full Glicko-2 updates with rating-dependent ColorAdvantage(R) = alpha + beta * ((mean_elo - 1500) / 100)
     and scores converged (baseline RD <= rankable_rd) games using phi_comb."""
+    if abs(alpha_elo) > 100.0 or abs(beta_per_100_elo) > 25.0:
+        return 10.0 + 0.01 * (alpha_elo * alpha_elo + beta_per_100_elo * beta_per_100_elo), 0
+
     n_games = len(scores)
     min_mu = (MIN_RATING - INIT_RATING) / GLICKO2_SCALE
     max_mu = (MAX_RATING - INIT_RATING) / GLICKO2_SCALE
@@ -62,6 +65,7 @@ def eval_linear_adv_sim(
 
         mean_elo_offset = 0.5 * (mu_w + mu_b) * GLICKO2_SCALE
         adv_elo = alpha_elo + beta_per_100_elo * (mean_elo_offset / 100.0)
+        adv_elo = min(max(adv_elo, -150.0), 150.0)
         adv_mu = adv_elo / GLICKO2_SCALE
 
         if i >= warmup_games and ref_rd_w[i] <= rankable_rd and ref_rd_b[i] <= rankable_rd:
