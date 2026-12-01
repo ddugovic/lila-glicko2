@@ -5,7 +5,7 @@ import os
 
 import numpy as np
 
-from partitions import LILA_RATING_PERIOD_DAYS
+from partitions import COLOR_ADV_ELO, LILA_RATING_PERIOD_DAYS
 
 COHORTS = [
     ("Game-Weighted (All Games)", "game_ll", "game_brier", "eval_games", "games"),
@@ -20,6 +20,16 @@ def delta_elo(delta_ll: float) -> float:
     if delta_ll <= 0.0 or math.isnan(delta_ll):
         return 0.0
     return (400.0 / math.log(10.0)) * math.sqrt(2.0 * delta_ll)
+
+
+def _infer_color_adv(dataset: str, first_row: dict[str, str]) -> float:
+    if "white_adv_elo" in first_row and first_row["white_adv_elo"] != "":
+        return float(first_row["white_adv_elo"])
+    base = dataset.partition("_")
+    for key in sorted(COLOR_ADV_ELO, key=len, reverse=True):
+        if base == key or base.endswith(f"_{key}"):
+            return float(COLOR_ADV_ELO[key])
+    return 0.0
 
 
 def main():
@@ -49,8 +59,9 @@ def main():
         dataset = first_row["dataset"]
         if path.endswith("_adv0_sweep.csv"):
             dataset = f"{dataset} (adv=0)"
-        elif "white_adv_elo" in first_row:
-            dataset = f"{dataset} (adv=+{float(first_row['white_adv_elo']):.2f})"
+        else:
+            adv = _infer_color_adv(dataset, first_row)
+            dataset = f"{dataset} (adv=+{adv:.2f})" if abs(adv) > 1e-9 else f"{dataset} (adv=0)"
 
         periods = np.array([float(r["period_days"]) for r in rows], dtype=float)
         lila_matches = np.flatnonzero(np.isclose(periods, LILA_RATING_PERIOD_DAYS, atol=1e-4))
