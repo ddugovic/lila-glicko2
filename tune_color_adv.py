@@ -97,7 +97,7 @@ def optimize_color_advantage(
         lambda x: _pick(eval_adv, 0, x),
         bounds=_bracket_for_grid(adv_grid, g_ll),
         method="bounded",
-        options={"xatol": 1e-4},
+        options={"xatol": 1e-6},
     )
     best_all = float(res_all.x)
     ll_best, bs_best, *_ = eval_adv(best_all)
@@ -112,18 +112,16 @@ def optimize_color_advantage(
             lambda a: eval_linear_adv_sim(white_ids, black_ids, scores, timestamps, ref_rd_w, ref_rd_b, n_players, rankable_rd, warmup, a, 0.0)[0],
             bounds=(-25.0, 55.0),
             method="bounded",
-            options={"xatol": 1e-3},
+            options={"xatol": 1e-6},
         )
         ll_conv_const = float(res_const.fun)
         a0 = float(res_const.x)
         init_simplex = np.array([a0, 0.0]) + [[0.0, -1.5], [2.0, 0.0], [0.0, 1.5]]
         res_lin = minimize(
-            lambda p: eval_linear_adv_sim(
-                white_ids, black_ids, scores, timestamps, ref_rd_w, ref_rd_b, n_players, rankable_rd, warmup, float(p), float(p)
-            ),
+            lambda p: eval_linear_adv_sim(white_ids, black_ids, scores, timestamps, ref_rd_w, ref_rd_b, n_players, rankable_rd, warmup, float(p[0]), float(p[1]))[0],
             x0=[a0, 0.0],
             method="Nelder-Mead",
-            options={"initial_simplex": init_simplex, "xatol": 1e-3, "fatol": 1e-7},
+            options={"initial_simplex": init_simplex, "xatol": 1e-6, "fatol": 1e-11, "maxiter": 500},
         )
         alpha_hat = float(res_lin.x[0])
         beta_hat = float(res_lin.x[1])
@@ -136,7 +134,7 @@ def optimize_color_advantage(
             lambda x: _pick(eval_adv, 2, x),
             bounds=_bracket_for_grid(adv_grid, g_est_ll),
             method="bounded",
-            options={"xatol": 1e-4},
+            options={"xatol": 1e-6},
         )
         best_est_lk = float(res_est_lk.x)
 
@@ -147,7 +145,7 @@ def optimize_color_advantage(
             lambda x: _pick(eval_adv, 3, x),
             bounds=_bracket_for_grid(adv_grid, g_rank_ll),
             method="bounded",
-            options={"xatol": 1e-4},
+            options={"xatol": 1e-6},
         )
         best_rank_lk = float(res_rank_lk.x)
 
