@@ -117,7 +117,7 @@ def report_sweep_results(
     if csv_path:
         with open(csv_path, "w", encoding="utf-8") as f:
             f.write(
-                "dataset,period_days,game_ll,game_brier,"
+                "dataset,period_days,white_adv_elo,game_ll,game_brier,"
                 "est_ll,est_brier,rankable_ll,rankable_brier,"
                 "est_locked_ll,est_locked_brier,rankable_locked_ll,rankable_locked_brier,"
                 "rd_cut_est,rd_cut_rank,"
@@ -134,7 +134,7 @@ def report_sweep_results(
             for idx, p in enumerate(grid):
                 m_str = ",".join(f"{val:.8f}" for val in metrics[idx])
                 c_str = ",".join(str(int(val)) for val in counts[idx])
-                f.write(f"{name},{p:.6f},{m_str},{c_str}\n")
+                f.write(f"{name},{p:.6f},{white_adv_elo:.6f},{m_str},{c_str}\n")
 
     if summary_path:
         idle_note = f", min_idle={min_idle_days:.1f}d" if min_idle_days > 0 else ""

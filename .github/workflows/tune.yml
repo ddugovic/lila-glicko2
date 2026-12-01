@@ -105,7 +105,7 @@ jobs:
         run: |
           python3 tune_color_adv.py --category all --partitions 2013 --source lichess
           python3 cohort_mix_report.py --category all --partitions 2013 --source lichess
-          python3 batch_sweep.py --category all --partitions 2013 --source lichess
+          python3 batch_sweep.py --category all --partitions 2013 --source lichess --compare-zero-adv
           python3 summarize_results.py
 
   tune-standard:
