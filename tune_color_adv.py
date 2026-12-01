@@ -194,15 +194,6 @@ if __name__ == "__main__":
     first_part = next(iter(partitions))
     part_tag = first_part if len(partitions) == 1 else f"{first_part}-to-{partitions[-1]}"
 
-    if args.summary:
-        with open(args.summary, "a", encoding="utf-8") as f:
-            f.write(f"## Glicko-2 ColorAdvantage Derivation (`{part_tag}`)\n\n")
-            f.write(
-                "| Dataset | W D L | All Games `ColorAdvantage` | Converged Linear (`α @ 1500`, `β / +100 Elo`) "
-                "| Established (Locked) | Rankable (Locked) | Log-Loss (`0` -> Optimal) | Brier (`0` -> Optimal) |\n"
-            )
-            f.write("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
-
     datasets = prepare_datasets(
         targets=targets,
         partitions=partitions,
