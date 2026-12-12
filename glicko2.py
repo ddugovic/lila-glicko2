@@ -87,9 +87,7 @@ def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = 
             ORDER BY g.timestamp ASC
         """).fetchnumpy()
         bot_flags = (
-            con.execute("SELECT is_bot FROM player_flags ORDER BY id").fetchnumpy()["is_bot"].astype(np.bool_)
-            if has_titles
-            else np.zeros(int(n_players), dtype=np.bool_)
+            con.execute("SELECT is_bot FROM player_flags ORDER BY id").fetchnumpy()["is_bot"].astype(np.bool_) if has_titles else np.zeros(int(n_players), dtype=np.bool_)
         )
     finally:
         con.close()
