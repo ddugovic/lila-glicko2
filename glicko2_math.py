@@ -69,7 +69,7 @@ def evaluate_rating_period(
 
     total_log_loss, total_brier, eval_count = 0.0, 0.0, 0
     bot_log_loss, bot_brier, bot_eval_count = 0.0, 0.0, 0
-    human_log_loss, human_brier, human_eval_count = 0.0, 0.0, 0
+    other_log_loss, other_brier, other_eval_count = 0.0, 0.0, 0
     if bot_flags is None:
         bot_flags = np.zeros(n_players, dtype=np.bool_)
     first_eval_ts = -1
@@ -107,9 +107,9 @@ def evaluate_rating_period(
                     bot_brier += g_bs
                     bot_eval_count += 1
                 else:
-                    human_log_loss += g_ll
-                    human_brier += g_bs
-                    human_eval_count += 1
+                    other_log_loss += g_ll
+                    other_brier += g_bs
+                    other_eval_count += 1
 
                 rd_w = float(phi_star_w * GLICKO2_SCALE)
                 rd_b = float(phi_star_b * GLICKO2_SCALE)
@@ -183,9 +183,9 @@ def evaluate_rating_period(
         bot_log_loss,
         bot_brier,
         bot_eval_count,
-        human_log_loss,
-        human_brier,
-        human_eval_count,
+        other_log_loss,
+        other_brier,
+        other_eval_count,
     )
 
 

@@ -15,7 +15,7 @@ COHORTS = [
     ("Player-Weighted: Established (Locked)", "est_locked_ll", "est_locked_brier", "est_locked_players", "players"),
     ("Player-Weighted: Rankable (Locked)", "rankable_locked_ll", "rankable_locked_brier", "rankable_locked_players", "players"),
     ("Game-Weighted (BOT-Involved)", "bot_game_ll", "bot_game_brier", "bot_eval_games", "games"),
-    ("Game-Weighted (Human-Only)", "human_game_ll", "human_game_brier", "human_eval_games", "games"),
+    ("Game-Weighted (Other)", "other_game_ll", "other_game_brier", "other_eval_games", "games"),
 ]
 
 

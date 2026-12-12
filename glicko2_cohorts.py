@@ -183,9 +183,9 @@ def summarize_player_cohorts(
     bot_log_loss: float = 0.0,
     bot_brier: float = 0.0,
     bot_eval_count: int = 0,
-    human_log_loss: float = 0.0,
-    human_brier: float = 0.0,
-    human_eval_count: int = 0,
+    other_log_loss: float = 0.0,
+    other_brier: float = 0.0,
+    other_eval_count: int = 0,
 ):
     n_players = len(all_cnt)
     n_act = int(np.sum(all_cnt > 0))
@@ -197,10 +197,10 @@ def summarize_player_cohorts(
     out_c[1] = n_act
     out_m[24] = (bot_log_loss / bot_eval_count) if bot_eval_count > 0 else np.nan
     out_m[25] = (bot_brier / bot_eval_count) if bot_eval_count > 0 else np.nan
-    out_m[26] = (human_log_loss / human_eval_count) if human_eval_count > 0 else np.nan
-    out_m[27] = (human_brier / human_eval_count) if human_eval_count > 0 else np.nan
+    out_m[26] = (other_log_loss / other_eval_count) if other_eval_count > 0 else np.nan
+    out_m[27] = (other_brier / other_eval_count) if other_eval_count > 0 else np.nan
     out_c[22] = bot_eval_count
-    out_c[23] = human_eval_count
+    out_c[23] = other_eval_count
 
     if n_act == 0:
         return out_m, out_c
