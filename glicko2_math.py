@@ -65,11 +65,12 @@ def evaluate_rating_period(
     rank_ll_sum = np.zeros(n_players, dtype=np.float64)
     rank_bs_sum = np.zeros(n_players, dtype=np.float64)
     rank_cnt = np.zeros(n_players, dtype=np.int32)
+    bot_ll_sum = np.zeros(n_players, dtype=np.float64)
+    bot_bs_sum = np.zeros(n_players, dtype=np.float64)
+    bot_cnt = np.zeros(n_players, dtype=np.int32)
     ref_min_rd = np.full(n_players, 1e9, dtype=np.float32)
 
     total_log_loss, total_brier, eval_count = 0.0, 0.0, 0
-    bot_log_loss, bot_brier, bot_eval_count = 0.0, 0.0, 0
-    other_log_loss, other_brier, other_eval_count = 0.0, 0.0, 0
     if bot_flags is None:
         bot_flags = np.zeros(n_players, dtype=np.bool_)
     first_eval_ts = -1
@@ -102,14 +103,14 @@ def evaluate_rating_period(
                 total_brier += g_bs
                 eval_count += 1
 
-                if bot_flags[w] or bot_flags[b]:
-                    bot_log_loss += g_ll
-                    bot_brier += g_bs
-                    bot_eval_count += 1
-                else:
-                    other_log_loss += g_ll
-                    other_brier += g_bs
-                    other_eval_count += 1
+                if bot_flags[w]:
+                    bot_ll_sum[w] += g_ll
+                    bot_bs_sum[w] += g_bs
+                    bot_cnt[w] += 1
+                if bot_flags[b]:
+                    bot_ll_sum[b] += g_ll
+                    bot_bs_sum[b] += g_bs
+                    bot_cnt[b] += 1
 
                 rd_w = float(phi_star_w * GLICKO2_SCALE)
                 rd_b = float(phi_star_b * GLICKO2_SCALE)
@@ -180,12 +181,9 @@ def evaluate_rating_period(
         rankable_rd,
         rating_period_days,
         eval_span,
-        bot_log_loss,
-        bot_brier,
-        bot_eval_count,
-        other_log_loss,
-        other_brier,
-        other_eval_count,
+        bot_ll_sum,
+        bot_bs_sum,
+        bot_cnt,
     )
 
 
