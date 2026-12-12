@@ -180,27 +180,36 @@ def summarize_player_cohorts(
     rankable_rd: float,
     rating_period_days: float,
     eval_span_days: float,
-    bot_log_loss: float = 0.0,
-    bot_brier: float = 0.0,
-    bot_eval_count: int = 0,
-    other_log_loss: float = 0.0,
-    other_brier: float = 0.0,
-    other_eval_count: int = 0,
+    bot_ll_sum: np.ndarray | None = None,
+    bot_bs_sum: np.ndarray | None = None,
+    bot_cnt: np.ndarray | None = None,
 ):
     n_players = len(all_cnt)
     n_act = int(np.sum(all_cnt > 0))
-    out_m = np.full(28, np.nan, dtype=np.float64)
+    out_m = np.full(26, np.nan, dtype=np.float64)
     out_c = np.zeros(24, dtype=np.int64)
     out_m[0] = (total_log_loss / eval_count) if eval_count > 0 else np.nan
     out_m[1] = (total_brier / eval_count) if eval_count > 0 else np.nan
     out_c[0] = eval_count
     out_c[1] = n_act
-    out_m[24] = (bot_log_loss / bot_eval_count) if bot_eval_count > 0 else np.nan
-    out_m[25] = (bot_brier / bot_eval_count) if bot_eval_count > 0 else np.nan
-    out_m[26] = (other_log_loss / other_eval_count) if other_eval_count > 0 else np.nan
-    out_m[27] = (other_brier / other_eval_count) if other_eval_count > 0 else np.nan
-    out_c[22] = bot_eval_count
-    out_c[23] = other_eval_count
+    if bot_ll_sum is not None and bot_bs_sum is not None and bot_cnt is not None:
+        n_bot = int(np.sum(bot_cnt > 0))
+        if n_bot > 0:
+            b_ll = np.empty(n_bot, dtype=np.float64)
+            b_bs = np.empty(n_bot, dtype=np.float64)
+            tot_b_games = 0
+            j = 0
+            for u in range(n_players):
+                c = bot_cnt[u]
+                if c > 0:
+                    b_ll[j] = bot_ll_sum[u] / c
+                    b_bs[j] = bot_bs_sum[u] / c
+                    tot_b_games += c
+                    j += 1
+            out_m[24] = float(np.mean(b_ll))
+            out_m[25] = float(np.mean(b_bs))
+            out_c[22] = n_bot
+            out_c[23] = tot_b_games
 
     if n_act == 0:
         return out_m, out_c
