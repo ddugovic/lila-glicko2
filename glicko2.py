@@ -50,7 +50,7 @@ def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = 
                 )
                 GROUP BY username;
             """)
-            con.execute(f"""
+            con.execute("""
                 CREATE TEMP TABLE players AS
                 SELECT p.username, (ROW_NUMBER() OVER (ORDER BY p.username) - 1)::INTEGER AS id
                 FROM (
