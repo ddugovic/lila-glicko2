@@ -21,6 +21,8 @@ CHUNK_SCHEMA = pa.schema(
         ("white_elo", pa.int32()),
         ("black_elo", pa.int32()),
         ("time_control", pa.string()),
+        ("white_title", pa.string()),
+        ("black_title", pa.string()),
     ]
 )
 
@@ -55,7 +57,7 @@ def _stream_single_month(
     url = lichess_db_url(category, year_month)
     t_month = time.perf_counter()
     print(f"  [start] Streaming {category} {year_month} ({', '.join(sorted(wanted_speeds))})...")
-    buffers: dict[str, list[list]] = {s: [[] for _ in range(7)] for s in wanted_speeds}
+    buffers: dict[str, list[list]] = {s: [[] for _ in range(9)] for s in wanted_speeds}
     writers: dict[str, pq.ParquetWriter] = {}
     written_paths: dict[str, str] = {}
 
@@ -76,6 +78,8 @@ def _stream_single_month(
                 pa.array(cols[4], type=pa.int32()),
                 pa.array(cols[5], type=pa.int32()),
                 pa.array(cols[6], type=pa.string()),
+                pa.array(cols[7], type=pa.string()),
+                pa.array(cols[8], type=pa.string()),
             ],
             schema=CHUNK_SCHEMA,
         )
@@ -103,6 +107,8 @@ def _stream_single_month(
                 buf = buffers[spd]
                 for col_i in range(7):
                     buf[col_i].append(row[col_i])
+                buf[7].append(row[8])
+                buf[8].append(row[9])
                 if len(buf[0]) >= batch_size:
                     flush_speed(spd)
 

@@ -21,6 +21,8 @@ def build_cohorts():
         ("Player-Weighted: Rankable", 4, 5, 3, 7, 15, "RD-Filtered"),
         ("Player-Weighted: Established", 6, 7, 4, 8, 18, "Locked"),
         ("Player-Weighted: Rankable", 8, 9, 5, 9, 21, "Locked"),
+        ("Game-Weighted (BOT-Involved)", 24, 25, 22, None, None, ""),
+        ("Game-Weighted (Other)", 26, 27, 23, None, None, ""),
     ]
 
 
@@ -125,11 +127,13 @@ def report_sweep_results(
                 "rank_gpp_q25,rank_gpp_q50,rank_gpp_q75,"
                 "est_lk_gpp_q25,est_lk_gpp_q50,est_lk_gpp_q75,"
                 "rank_lk_gpp_q25,rank_lk_gpp_q50,rank_lk_gpp_q75,"
+                "bot_game_ll,bot_game_brier,other_game_ll,other_game_brier,"
                 "eval_games,all_players,est_players,rankable_players,"
                 "est_locked_players,rankable_locked_players,"
                 "est_games,rankable_games,est_locked_games,rankable_locked_games,"
                 "est_w,est_d,est_l,rankable_w,rankable_d,rankable_l,"
-                "est_locked_w,est_locked_d,est_locked_l,rankable_locked_w,rankable_locked_d,rankable_locked_l\n"
+                "est_locked_w,est_locked_d,est_locked_l,rankable_locked_w,rankable_locked_d,rankable_locked_l,"
+                "bot_eval_games,other_eval_games\n"
             )
             for idx, p in enumerate(grid):
                 m_str = ",".join(f"{val:.8f}" for val in metrics[idx])
@@ -141,7 +145,7 @@ def report_sweep_results(
         with open(summary_path, "a", encoding="utf-8") as f:
             f.write(f"### Glicko-2 Sweep: `{name}` (warmup={warmup:,}, rankable_rd<={rankable_rd:.0f}, white_adv=+{white_adv_elo:.2f} Elo{idle_note})\n\n")
             for idx_c, (title, ll_col, bs_col, cnt_col, games_col, gpp_col, scope) in enumerate(cohorts):
-                unit_label = "games" if idx_c == 0 else "players"
+                unit_label = "games" if games_col is None else "players"
                 n_games = int(counts[lila_idx, games_col]) if games_col is not None else None
                 gpp_arr = metrics[:, gpp_col : gpp_col + 3] if gpp_col is not None else None
                 write_ranked_table(

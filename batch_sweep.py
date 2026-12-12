@@ -43,7 +43,7 @@ def run_sweep(
 
     print(f"\n=== Dataset: {name} ({path}) ===")
     t0 = time.perf_counter()
-    white_ids, black_ids, scores, timestamps, n_players = load_encoded_games(path)
+    white_ids, black_ids, scores, timestamps, n_players, bot_flags = load_encoded_games(path, include_bot_flags=True)
     print(f"Loaded {len(scores):,} games ({n_players:,} players) in {time.perf_counter() - t0:.2f}s")
 
     warmup = (
@@ -68,6 +68,7 @@ def run_sweep(
             white_adv_elo=adv_elo,
             warmup_games=warmup,
             min_idle_days=min_idle_days,
+            bot_flags=bot_flags,
         )
         elapsed = time.perf_counter() - t1
 
@@ -88,7 +89,7 @@ def run_sweep(
             top_k=top_k,
         )
 
-    del white_ids, black_ids, scores, timestamps
+    del white_ids, black_ids, scores, timestamps, bot_flags
     gc.collect()
 
 
