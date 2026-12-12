@@ -153,7 +153,9 @@ def prepare_datasets(
                                     White AS white, Black AS black,
                                     CASE Result WHEN '1-0' THEN 1.0 WHEN '0-1' THEN 0.0 WHEN '1/2-1/2' THEN 0.5 END AS score,
                                     epoch(UTCDate::DATE + UTCTime::TIME) AS timestamp,
-                                    WhiteElo AS white_elo, BlackElo AS black_elo, TimeControl AS time_control
+                                    WhiteElo AS white_elo, BlackElo AS black_elo, TimeControl AS time_control,
+                                    COALESCE(WhiteTitle, '') AS white_title,
+                                    COALESCE(BlackTitle, '') AS black_title
                                 FROM read_parquet('{local_raw}')
                                 WHERE {base_where_sql} {speed_where_clause(speed)}
                             ) TO '{part_path}' (FORMAT PARQUET, COMPRESSION ZSTD);

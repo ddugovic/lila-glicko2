@@ -180,15 +180,27 @@ def summarize_player_cohorts(
     rankable_rd: float,
     rating_period_days: float,
     eval_span_days: float,
+    bot_log_loss: float = 0.0,
+    bot_brier: float = 0.0,
+    bot_eval_count: int = 0,
+    human_log_loss: float = 0.0,
+    human_brier: float = 0.0,
+    human_eval_count: int = 0,
 ):
     n_players = len(all_cnt)
     n_act = int(np.sum(all_cnt > 0))
-    out_m = np.full(24, np.nan, dtype=np.float64)
-    out_c = np.zeros(22, dtype=np.int64)
+    out_m = np.full(28, np.nan, dtype=np.float64)
+    out_c = np.zeros(24, dtype=np.int64)
     out_m[0] = (total_log_loss / eval_count) if eval_count > 0 else np.nan
     out_m[1] = (total_brier / eval_count) if eval_count > 0 else np.nan
     out_c[0] = eval_count
     out_c[1] = n_act
+    out_m[24] = (bot_log_loss / bot_eval_count) if bot_eval_count > 0 else np.nan
+    out_m[25] = (bot_brier / bot_eval_count) if bot_eval_count > 0 else np.nan
+    out_m[26] = (human_log_loss / human_eval_count) if human_eval_count > 0 else np.nan
+    out_m[27] = (human_brier / human_eval_count) if human_eval_count > 0 else np.nan
+    out_c[22] = bot_eval_count
+    out_c[23] = human_eval_count
 
     if n_act == 0:
         return out_m, out_c

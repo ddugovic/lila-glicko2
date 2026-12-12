@@ -42,6 +42,7 @@ def evaluate_rating_period(
     tau: float = TAU,
     warmup_games: int = 500_000,
     min_idle_days: float = 0.0,
+    bot_flags: np.ndarray | None = None,
 ):
     """Simulate full game stream for a candidate rating_period_days."""
     min_mu = (MIN_RATING - INIT_RATING) / GLICKO2_SCALE
@@ -67,6 +68,10 @@ def evaluate_rating_period(
     ref_min_rd = np.full(n_players, 1e9, dtype=np.float32)
 
     total_log_loss, total_brier, eval_count = 0.0, 0.0, 0
+    bot_log_loss, bot_brier, bot_eval_count = 0.0, 0.0, 0
+    human_log_loss, human_brier, human_eval_count = 0.0, 0.0, 0
+    if bot_flags is None:
+        bot_flags = np.zeros(n_players, dtype=np.bool_)
     first_eval_ts = -1
     last_eval_ts = -1
 
@@ -96,6 +101,15 @@ def evaluate_rating_period(
                 total_log_loss += g_ll
                 total_brier += g_bs
                 eval_count += 1
+
+                if bot_flags[w] or bot_flags[b]:
+                    bot_log_loss += g_ll
+                    bot_brier += g_bs
+                    bot_eval_count += 1
+                else:
+                    human_log_loss += g_ll
+                    human_brier += g_bs
+                    human_eval_count += 1
 
                 rd_w = float(phi_star_w * GLICKO2_SCALE)
                 rd_b = float(phi_star_b * GLICKO2_SCALE)
@@ -166,6 +180,12 @@ def evaluate_rating_period(
         rankable_rd,
         rating_period_days,
         eval_span,
+        bot_log_loss,
+        bot_brier,
+        bot_eval_count,
+        human_log_loss,
+        human_brier,
+        human_eval_count,
     )
 
 

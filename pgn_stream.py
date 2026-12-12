@@ -33,6 +33,8 @@ WANTED_KEYS: frozenset[bytes] = frozenset(
         b"TimeControl",
         b"WhiteElo",
         b"BlackElo",
+        b"WhiteTitle",
+        b"BlackTitle",
     }
 )
 
@@ -129,7 +131,7 @@ def parse_game_row(
     tags: dict[str, str],
     start_date: str | None = None,
     end_date: str | None = None,
-) -> tuple[str, str, float, int, int | None, int | None, str, str] | None:
+) -> tuple[str, str, float, int, int | None, int | None, str, str, str, str] | None:
     """Validates and converts a rated PGN header dict into a typed row."""
     score = RESULT_SCORES.get(tags.get("Result", ""))
     if score is None:
@@ -163,6 +165,8 @@ def parse_game_row(
         parse_optional_int(tags.get("BlackElo")),
         time_control,
         speed,
+        tags.get("WhiteTitle", ""),
+        tags.get("BlackTitle", ""),
     )
 
 
