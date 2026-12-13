@@ -21,6 +21,7 @@ from partitions import LILA_RATING_PERIOD_DAYS
 INV_SECONDS_PER_DAY = 1.0 / 86400.0
 CHESS_TITLES = ("GM", "IM", "FM", "CM", "WGM", "WIM", "WFM", "WCM", "NM", "LM", "BOT")
 N_TITLE_COHORTS = len(CHESS_TITLES)
+TITLE_GPP_OFFSET = 26 + 2 * N_TITLE_COHORTS
 
 
 @njit(fastmath=True, cache=True)
@@ -192,7 +193,7 @@ def summarize_player_cohorts(
 ):
     n_players = len(all_cnt)
     n_act = int(np.sum(all_cnt > 0))
-    out_m = np.full(26 + 2 * N_TITLE_COHORTS, np.nan, dtype=np.float64)
+    out_m = np.full(TITLE_GPP_OFFSET + 3 * N_TITLE_COHORTS, np.nan, dtype=np.float64)
     out_c = np.zeros(24 + 2 * N_TITLE_COHORTS, dtype=np.int64)
     out_m[0] = (total_log_loss / eval_count) if eval_count > 0 else np.nan
     out_m[1] = (total_brier / eval_count) if eval_count > 0 else np.nan
@@ -235,6 +236,15 @@ def summarize_player_cohorts(
                 out_m[27 + 2 * title_idx] = title_bs / title_players
                 out_c[24 + 2 * title_idx] = title_players
                 out_c[25 + 2 * title_idx] = title_games
+                title_gpp = np.empty(title_players, dtype=np.float64)
+                j = 0
+                for u in range(len(title_player_titles)):
+                    c = title_player_cnt[u]
+                    if title_player_titles[u] == title_idx and c > 0:
+                        title_span = eval_span_days if eval_span_days > 1e-6 else 1.0
+                        title_gpp[j] = (c / title_span) * rating_period_days
+                        j += 1
+                _write_gpp_quartiles(out_m, TITLE_GPP_OFFSET + 3 * title_idx, title_gpp)
 
     if n_act == 0:
         return out_m, out_c
