@@ -6,7 +6,7 @@ import os
 
 import numpy as np
 
-from glicko2_cohorts import CHESS_TITLES
+from chess_titles import CHESS_TITLES
 from partitions import COLOR_ADV_ELO, LILA_RATING_PERIOD_DAYS
 
 COHORTS = [

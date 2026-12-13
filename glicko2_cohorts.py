@@ -1,6 +1,7 @@
 import numpy as np
 from numba import njit
 
+from chess_titles import CHESS_TITLES
 from glicko2_calc import (
     GLICKO2_SCALE,
     INIT_RATING,
@@ -19,7 +20,6 @@ from glicko2_calc import (
 from partitions import LILA_RATING_PERIOD_DAYS
 
 INV_SECONDS_PER_DAY = 1.0 / 86400.0
-CHESS_TITLES = ("GM", "IM", "FM", "CM", "WGM", "WIM", "WFM", "WCM", "NM", "LM", "BOT")
 N_TITLE_COHORTS = len(CHESS_TITLES)
 TITLE_GPP_OFFSET = 26 + 2 * N_TITLE_COHORTS
 
