@@ -133,8 +133,7 @@ def main():
                 gpp_str = "N/A"
 
             lines.append(
-                f"| `{dataset}` | {title} | {n_units:,} {unit_lbl} | {gpp_str} | `{periods[best_idx]:.3f}d` | "
-                f"`{ll[best_idx]:.6f}` | `{bs[best_idx]:.6f}` | {elo_str} |\n"
+                f"| `{dataset}` | {title} | {n_units:,} {unit_lbl} | {gpp_str} | `{periods[best_idx]:.3f}d` | `{ll[best_idx]:.6f}` | `{bs[best_idx]:.6f}` | {elo_str} |\n"
             )
 
     output = "".join(lines)

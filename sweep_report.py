@@ -23,10 +23,18 @@ def build_cohorts():
         ("Player-Weighted: Established", 6, 7, 4, 8, 18, "Locked"),
         ("Player-Weighted: Rankable", 8, 9, 5, 9, 21, "Locked"),
     ]
-    cohorts.extend(
-        (f"Player-Weighted ({title})", 26 + 2 * idx, 27 + 2 * idx, 24 + 2 * idx, 25 + 2 * idx, TITLE_GPP_OFFSET + 3 * idx, "")
-        for idx, title in enumerate(CHESS_TITLES)
-    )
+    for idx, title in enumerate(CHESS_TITLES):
+        cohorts.append(
+            (
+                f"Player-Weighted ({title})",
+                26 + 2 * idx,
+                27 + 2 * idx,
+                24 + 2 * idx,
+                25 + 2 * idx,
+                TITLE_GPP_OFFSET + 3 * idx,
+                "",
+            )
+        )
     return cohorts
 
 
