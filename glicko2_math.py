@@ -43,6 +43,9 @@ def evaluate_rating_period(
     warmup_games: int = 500_000,
     min_idle_days: float = 0.0,
     bot_flags: np.ndarray | None = None,
+    white_title_player_ids: np.ndarray | None = None,
+    black_title_player_ids: np.ndarray | None = None,
+    title_player_titles: np.ndarray | None = None,
 ):
     """Simulate full game stream for a candidate rating_period_days."""
     min_mu = (MIN_RATING - INIT_RATING) / GLICKO2_SCALE
@@ -68,6 +71,11 @@ def evaluate_rating_period(
     bot_ll_sum = np.zeros(n_players, dtype=np.float64)
     bot_bs_sum = np.zeros(n_players, dtype=np.float64)
     bot_cnt = np.zeros(n_players, dtype=np.int32)
+    if title_player_titles is None:
+        title_player_titles = np.empty(0, dtype=np.int8)
+    title_player_ll_sum = np.zeros(len(title_player_titles), dtype=np.float64)
+    title_player_bs_sum = np.zeros(len(title_player_titles), dtype=np.float64)
+    title_player_cnt = np.zeros(len(title_player_titles), dtype=np.int32)
     ref_min_rd = np.full(n_players, 1e9, dtype=np.float32)
 
     total_log_loss, total_brier, eval_count = 0.0, 0.0, 0
@@ -111,6 +119,16 @@ def evaluate_rating_period(
                     bot_ll_sum[b] += g_ll
                     bot_bs_sum[b] += g_bs
                     bot_cnt[b] += 1
+                title_player_w = white_title_player_ids[i] if white_title_player_ids is not None else -1
+                if title_player_w >= 0:
+                    title_player_ll_sum[title_player_w] += g_ll
+                    title_player_bs_sum[title_player_w] += g_bs
+                    title_player_cnt[title_player_w] += 1
+                title_player_b = black_title_player_ids[i] if black_title_player_ids is not None else -1
+                if title_player_b >= 0:
+                    title_player_ll_sum[title_player_b] += g_ll
+                    title_player_bs_sum[title_player_b] += g_bs
+                    title_player_cnt[title_player_b] += 1
 
                 rd_w = float(phi_star_w * GLICKO2_SCALE)
                 rd_b = float(phi_star_b * GLICKO2_SCALE)
@@ -184,6 +202,10 @@ def evaluate_rating_period(
         bot_ll_sum,
         bot_bs_sum,
         bot_cnt,
+        title_player_ll_sum,
+        title_player_bs_sum,
+        title_player_cnt,
+        title_player_titles,
     )
 
 

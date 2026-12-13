@@ -19,6 +19,8 @@ from glicko2_calc import (
 from partitions import LILA_RATING_PERIOD_DAYS
 
 INV_SECONDS_PER_DAY = 1.0 / 86400.0
+CHESS_TITLES = ("GM", "IM", "FM", "CM", "WGM", "WIM", "WFM", "WCM", "NM", "LM", "BOT")
+N_TITLE_COHORTS = len(CHESS_TITLES)
 
 
 @njit(fastmath=True, cache=True)
@@ -183,11 +185,15 @@ def summarize_player_cohorts(
     bot_ll_sum: np.ndarray | None = None,
     bot_bs_sum: np.ndarray | None = None,
     bot_cnt: np.ndarray | None = None,
+    title_player_ll_sum: np.ndarray | None = None,
+    title_player_bs_sum: np.ndarray | None = None,
+    title_player_cnt: np.ndarray | None = None,
+    title_player_titles: np.ndarray | None = None,
 ):
     n_players = len(all_cnt)
     n_act = int(np.sum(all_cnt > 0))
-    out_m = np.full(26, np.nan, dtype=np.float64)
-    out_c = np.zeros(24, dtype=np.int64)
+    out_m = np.full(26 + 2 * N_TITLE_COHORTS, np.nan, dtype=np.float64)
+    out_c = np.zeros(24 + 2 * N_TITLE_COHORTS, dtype=np.int64)
     out_m[0] = (total_log_loss / eval_count) if eval_count > 0 else np.nan
     out_m[1] = (total_brier / eval_count) if eval_count > 0 else np.nan
     out_c[0] = eval_count
@@ -210,6 +216,25 @@ def summarize_player_cohorts(
             out_m[25] = float(np.mean(b_bs))
             out_c[22] = n_bot
             out_c[23] = tot_b_games
+
+    if title_player_ll_sum is not None and title_player_bs_sum is not None and title_player_cnt is not None and title_player_titles is not None:
+        for title_idx in range(N_TITLE_COHORTS):
+            title_ll = 0.0
+            title_bs = 0.0
+            title_players = 0
+            title_games = 0
+            for u in range(len(title_player_titles)):
+                c = title_player_cnt[u]
+                if title_player_titles[u] == title_idx and c > 0:
+                    title_ll += title_player_ll_sum[u] / c
+                    title_bs += title_player_bs_sum[u] / c
+                    title_players += 1
+                    title_games += c
+            if title_players > 0:
+                out_m[26 + 2 * title_idx] = title_ll / title_players
+                out_m[27 + 2 * title_idx] = title_bs / title_players
+                out_c[24 + 2 * title_idx] = title_players
+                out_c[25 + 2 * title_idx] = title_games
 
     if n_act == 0:
         return out_m, out_c
