@@ -10,7 +10,7 @@ from glicko2_calc import (
     STANDARD_RANKABLE_RD,
     TAU,
 )
-from glicko2_cohorts import compute_reference_rds
+from glicko2_cohorts import CHESS_TITLES, N_TITLE_COHORTS, compute_reference_rds
 from glicko2_math import evaluate_rating_period
 
 
@@ -22,7 +22,12 @@ def format_duration(seconds: float) -> str:
     return f"{seconds / 3600.0:.2f} hr"
 
 
-def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = False):
+def _title_id_sql(column: str) -> str:
+    title_cases = " ".join(f"WHEN '{title}' THEN {idx}" for idx, title in enumerate(CHESS_TITLES))
+    return f"CASE UPPER(TRIM(COALESCE({column}, ''))) {title_cases} ELSE -1 END"
+
+
+def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = False, include_title_ids: bool = False):
     """Factorizes white/black usernames into contiguous 0-based int32 IDs inside DuckDB."""
     src_sql = f"'{parquet_path}'" if isinstance(parquet_path, str) else f"read_parquet({parquet_path!r})"
     con = duckdb.connect()
@@ -37,43 +42,55 @@ def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = 
         except Exception:
             has_titles = False
 
+        con.execute(f"""
+            CREATE TEMP TABLE players AS
+            SELECT username, (ROW_NUMBER() OVER (ORDER BY username) - 1)::INTEGER AS id
+            FROM (
+                SELECT white AS username FROM {src_sql}
+                UNION
+                SELECT black AS username FROM {src_sql}
+            );
+        """)
+
         if has_titles:
             con.execute(f"""
-                CREATE TEMP TABLE player_titles AS
-                SELECT username, MAX(is_bot)::BOOLEAN AS is_bot
+                CREATE TEMP TABLE title_players AS
+                SELECT username, title_id,
+                    (ROW_NUMBER() OVER (ORDER BY username, title_id) - 1)::INTEGER AS cohort_player_id
                 FROM (
-                    SELECT white AS username, UPPER(TRIM(COALESCE(white_title, ''))) = 'BOT' AS is_bot
-                    FROM {src_sql}
-                    UNION ALL
-                    SELECT black AS username, UPPER(TRIM(COALESCE(black_title, ''))) = 'BOT' AS is_bot
-                    FROM {src_sql}
-                )
-                GROUP BY username;
-            """)
-            con.execute("""
-                CREATE TEMP TABLE players AS
-                SELECT p.username, (ROW_NUMBER() OVER (ORDER BY p.username) - 1)::INTEGER AS id
-                FROM (
-                    SELECT DISTINCT username FROM player_titles
-                ) p;
+                    SELECT DISTINCT username, title_id
+                    FROM (
+                        SELECT white AS username, {_title_id_sql("white_title")} AS title_id
+                        FROM {src_sql}
+                        UNION ALL
+                        SELECT black AS username, {_title_id_sql("black_title")} AS title_id
+                        FROM {src_sql}
+                    )
+                    WHERE title_id >= 0
+                );
             """)
             con.execute("""
                 CREATE TEMP TABLE player_flags AS
-                SELECT p.id, COALESCE(t.is_bot, FALSE) AS is_bot
+                SELECT p.id, COALESCE(MAX(t.title_id = 10), FALSE) AS is_bot
                 FROM players p
-                LEFT JOIN player_titles t ON t.username = p.username;
-            """)
-        else:
-            con.execute(f"""
-                CREATE TEMP TABLE players AS
-                SELECT username, (ROW_NUMBER() OVER (ORDER BY username) - 1)::INTEGER AS id
-                FROM (
-                    SELECT white AS username FROM {src_sql}
-                    UNION
-                    SELECT black AS username FROM {src_sql}
-                );
+                LEFT JOIN title_players t ON t.username = p.username
+                GROUP BY p.id;
             """)
         (n_players,) = con.execute("SELECT COUNT(*) FROM players").fetchone()
+
+        title_columns = ""
+        title_joins = ""
+        if has_titles:
+            title_columns = """,
+                COALESCE(ptw.cohort_player_id, -1)::INTEGER AS white_title_player_id,
+                COALESCE(ptb.cohort_player_id, -1)::INTEGER AS black_title_player_id
+            """
+            title_joins = f"""
+                LEFT JOIN title_players ptw
+                    ON ptw.username = g.white AND ptw.title_id = {_title_id_sql("g.white_title")}
+                LEFT JOIN title_players ptb
+                    ON ptb.username = g.black AND ptb.title_id = {_title_id_sql("g.black_title")}
+            """
 
         encoded = con.execute(f"""
             SELECT
@@ -81,11 +98,21 @@ def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = 
                 pb.id AS black_id,
                 g.score::FLOAT AS score,
                 g.timestamp::INTEGER AS timestamp
+                {title_columns}
             FROM {src_sql} g
             JOIN players pw ON g.white = pw.username
             JOIN players pb ON g.black = pb.username
+            {title_joins}
             ORDER BY g.timestamp ASC
         """).fetchnumpy()
+        if has_titles:
+            white_title_player_ids = encoded.pop("white_title_player_id")
+            black_title_player_ids = encoded.pop("black_title_player_id")
+            title_player_titles = con.execute("SELECT title_id FROM title_players ORDER BY cohort_player_id").fetchnumpy()["title_id"].astype(np.int8)
+        else:
+            white_title_player_ids = np.full(len(encoded["score"]), -1, dtype=np.int32)
+            black_title_player_ids = np.full(len(encoded["score"]), -1, dtype=np.int32)
+            title_player_titles = np.empty(0, dtype=np.int8)
         bot_flags = (
             con.execute("SELECT is_bot FROM player_flags ORDER BY id").fetchnumpy()["is_bot"].astype(np.bool_) if has_titles else np.zeros(int(n_players), dtype=np.bool_)
         )
@@ -99,8 +126,12 @@ def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = 
         encoded["timestamp"],
         int(n_players),
     )
+    if include_bot_flags and include_title_ids:
+        return (*result, bot_flags, white_title_player_ids, black_title_player_ids, title_player_titles)
     if include_bot_flags:
         return (*result, bot_flags)
+    if include_title_ids:
+        return (*result, white_title_player_ids, black_title_player_ids, title_player_titles)
     return result
 
 
@@ -122,10 +153,13 @@ def _sweep_parallel(
     warmup_games: int,
     min_idle_days: float,
     bot_flags: np.ndarray,
+    white_title_player_ids: np.ndarray,
+    black_title_player_ids: np.ndarray,
+    title_player_titles: np.ndarray,
 ):
     n_p = len(period_days_grid)
-    metrics = np.empty((n_p, 26), dtype=np.float64)
-    counts = np.empty((n_p, 24), dtype=np.int64)
+    metrics = np.empty((n_p, 26 + 2 * N_TITLE_COHORTS), dtype=np.float64)
+    counts = np.empty((n_p, 24 + 2 * N_TITLE_COHORTS), dtype=np.int64)
 
     for idx in prange(n_p):
         m_row, c_row = evaluate_rating_period(
@@ -145,6 +179,9 @@ def _sweep_parallel(
             warmup_games=warmup_games,
             min_idle_days=min_idle_days,
             bot_flags=bot_flags,
+            white_title_player_ids=white_title_player_ids,
+            black_title_player_ids=black_title_player_ids,
+            title_player_titles=title_player_titles,
         )
         metrics[idx] = m_row
         counts[idx] = c_row
@@ -166,6 +203,9 @@ def sweep_rating_periods(
     min_idle_days: float = 0.0,
     contention_factor: float = 1.45,
     bot_flags: np.ndarray | None = None,
+    white_title_player_ids: np.ndarray | None = None,
+    black_title_player_ids: np.ndarray | None = None,
+    title_player_titles: np.ndarray | None = None,
 ):
     """Computes baseline reference RDs & target player cohort counts once, then sweeps in parallel."""
     t_ref = time.perf_counter()
@@ -189,6 +229,12 @@ def sweep_rating_periods(
 
     if bot_flags is None:
         bot_flags = np.zeros(n_players, dtype=np.bool_)
+    if white_title_player_ids is None:
+        white_title_player_ids = np.full(len(scores), -1, dtype=np.int32)
+    if black_title_player_ids is None:
+        black_title_player_ids = np.full(len(scores), -1, dtype=np.int32)
+    if title_player_titles is None:
+        title_player_titles = np.empty(0, dtype=np.int8)
 
     return _sweep_parallel(
         white_ids,
@@ -207,6 +253,9 @@ def sweep_rating_periods(
         warmup_games,
         min_idle_days,
         bot_flags,
+        white_title_player_ids,
+        black_title_player_ids,
+        title_player_titles,
     )
 
 

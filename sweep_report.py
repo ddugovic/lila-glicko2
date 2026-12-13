@@ -2,6 +2,7 @@ import math
 
 import numpy as np
 
+from glicko2_cohorts import CHESS_TITLES
 from partitions import LILA_RATING_PERIOD_DAYS
 
 
@@ -15,14 +16,15 @@ def delta_log_loss_to_elo(delta_ll: float) -> float:
 
 def build_cohorts():
     # (title, ll_col, bs_col, cnt_col, games_col, gpp_col, scope)
-    return [
+    cohorts = [
         ("Game-Weighted (All Games)", 0, 1, 0, None, None, ""),
         ("Player-Weighted: Established", 2, 3, 2, 6, 12, "RD<110"),
         ("Player-Weighted: Rankable", 4, 5, 3, 7, 15, "RD-Filtered"),
         ("Player-Weighted: Established", 6, 7, 4, 8, 18, "Locked"),
         ("Player-Weighted: Rankable", 8, 9, 5, 9, 21, "Locked"),
-        ("Player-Weighted (BOT)", 24, 25, 22, 23, None, ""),
     ]
+    cohorts.extend((f"Player-Weighted ({title})", 26 + 2 * idx, 27 + 2 * idx, 24 + 2 * idx, 25 + 2 * idx, None, "") for idx, title in enumerate(CHESS_TITLES))
+    return cohorts
 
 
 def write_ranked_table(
@@ -127,13 +129,17 @@ def report_sweep_results(
                 "est_lk_gpp_q25,est_lk_gpp_q50,est_lk_gpp_q75,"
                 "rank_lk_gpp_q25,rank_lk_gpp_q50,rank_lk_gpp_q75,"
                 "bot_player_ll,bot_player_brier,"
+            )
+            f.write(",".join(f"title_{title.lower()}_{metric}" for title in CHESS_TITLES for metric in ("ll", "brier")) + ",")
+            f.write(
                 "eval_games,all_players,est_players,rankable_players,"
                 "est_locked_players,rankable_locked_players,"
                 "est_games,rankable_games,est_locked_games,rankable_locked_games,"
                 "est_w,est_d,est_l,rankable_w,rankable_d,rankable_l,"
                 "est_locked_w,est_locked_d,est_locked_l,rankable_locked_w,rankable_locked_d,rankable_locked_l,"
-                "bot_players,bot_player_games\n"
+                "bot_players,bot_player_games,"
             )
+            f.write(",".join(f"title_{title.lower()}_{metric}" for title in CHESS_TITLES for metric in ("players", "player_games")) + "\n")
             for idx, p in enumerate(grid):
                 m_str = ",".join(f"{val:.8f}" for val in metrics[idx])
                 c_str = ",".join(str(int(val)) for val in counts[idx])

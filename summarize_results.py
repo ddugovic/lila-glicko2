@@ -6,6 +6,7 @@ import os
 
 import numpy as np
 
+from glicko2_cohorts import CHESS_TITLES
 from partitions import COLOR_ADV_ELO, LILA_RATING_PERIOD_DAYS
 
 COHORTS = [
@@ -14,7 +15,7 @@ COHORTS = [
     ("Player-Weighted: Rankable (Top)", "rankable_ll", "rankable_brier", "rankable_players", "players"),
     ("Player-Weighted: Established (Locked)", "est_locked_ll", "est_locked_brier", "est_locked_players", "players"),
     ("Player-Weighted: Rankable (Locked)", "rankable_locked_ll", "rankable_locked_brier", "rankable_locked_players", "players"),
-    ("Player-Weighted (BOT)", "bot_player_ll", "bot_player_brier", "bot_players", "players"),
+    *((f"Player-Weighted ({title})", f"title_{title.lower()}_ll", f"title_{title.lower()}_brier", f"title_{title.lower()}_players", "players") for title in CHESS_TITLES),
 ]
 
 
