@@ -1,3 +1,4 @@
+import csv
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,8 +7,9 @@ import duckdb
 import numpy as np
 
 from glicko2 import load_encoded_games, sweep_rating_periods
-from glicko2_cohorts import CHESS_TITLES
+from glicko2_cohorts import CHESS_TITLES, TITLE_GPP_OFFSET
 from partitions import LILA_RATING_PERIOD_DAYS
+from sweep_report import build_cohorts, report_sweep_results
 
 
 class TitleCohortTests(unittest.TestCase):
@@ -70,6 +72,33 @@ class TitleCohortTests(unittest.TestCase):
             self.assertEqual(counts[0, 24 + 2 * idx], 1)
             self.assertEqual(counts[0, 25 + 2 * idx], expected_games)
             self.assertTrue(np.isfinite(metrics[0, 26 + 2 * idx]))
+            self.assertTrue(np.all(np.isfinite(metrics[0, TITLE_GPP_OFFSET + 3 * idx : TITLE_GPP_OFFSET + 3 * idx + 3])))
+
+        gm_cohort = next(cohort for cohort in build_cohorts() if cohort[0] == "Player-Weighted (GM)")
+        self.assertEqual(gm_cohort[5], TITLE_GPP_OFFSET)
+        with tempfile.TemporaryDirectory() as output_dir:
+            csv_path = str(Path(output_dir) / "sweep.csv")
+            summary_path = str(Path(output_dir) / "summary.md")
+            report_sweep_results(
+                "fixture",
+                np.array([LILA_RATING_PERIOD_DAYS]),
+                metrics,
+                counts,
+                110,
+                0,
+                0,
+                0,
+                1,
+                summary_path=summary_path,
+                csv_path=csv_path,
+            )
+            with open(csv_path, newline="", encoding="utf-8") as f:
+                row = next(iter(csv.DictReader(f)))
+            self.assertAlmostEqual(float(row["title_gm_gpp_q25"]), metrics[0, TITLE_GPP_OFFSET])
+            with open(summary_path, encoding="utf-8") as f:
+                markdown = f.read()
+            self.assertIn("Games/Period (Q25/50/75)", markdown)
+            self.assertIn("Player-Weighted (GM)", markdown)
 
     def test_games_without_title_columns_have_empty_title_cohorts(self):
         path = self._write_games([("alpha", "beta", 1.0, 100)], with_titles=False)

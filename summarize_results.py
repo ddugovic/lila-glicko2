@@ -10,12 +10,36 @@ from glicko2_cohorts import CHESS_TITLES
 from partitions import COLOR_ADV_ELO, LILA_RATING_PERIOD_DAYS
 
 COHORTS = [
-    ("Game-Weighted (All Games)", "game_ll", "game_brier", "eval_games", "games"),
-    ("Player-Weighted: Established (Top)", "est_ll", "est_brier", "est_players", "players"),
-    ("Player-Weighted: Rankable (Top)", "rankable_ll", "rankable_brier", "rankable_players", "players"),
-    ("Player-Weighted: Established (Locked)", "est_locked_ll", "est_locked_brier", "est_locked_players", "players"),
-    ("Player-Weighted: Rankable (Locked)", "rankable_locked_ll", "rankable_locked_brier", "rankable_locked_players", "players"),
-    *((f"Player-Weighted ({title})", f"title_{title.lower()}_ll", f"title_{title.lower()}_brier", f"title_{title.lower()}_players", "players") for title in CHESS_TITLES),
+    ("Game-Weighted (All Games)", "game_ll", "game_brier", "eval_games", "games", ()),
+    ("Player-Weighted: Established (Top)", "est_ll", "est_brier", "est_players", "players", ("est_gpp_q25", "est_gpp_q50", "est_gpp_q75")),
+    ("Player-Weighted: Rankable (Top)", "rankable_ll", "rankable_brier", "rankable_players", "players", ("rank_gpp_q25", "rank_gpp_q50", "rank_gpp_q75")),
+    (
+        "Player-Weighted: Established (Locked)",
+        "est_locked_ll",
+        "est_locked_brier",
+        "est_locked_players",
+        "players",
+        ("est_lk_gpp_q25", "est_lk_gpp_q50", "est_lk_gpp_q75"),
+    ),
+    (
+        "Player-Weighted: Rankable (Locked)",
+        "rankable_locked_ll",
+        "rankable_locked_brier",
+        "rankable_locked_players",
+        "players",
+        ("rank_lk_gpp_q25", "rank_lk_gpp_q50", "rank_lk_gpp_q75"),
+    ),
+    *(
+        (
+            f"Player-Weighted ({title})",
+            f"title_{title.lower()}_ll",
+            f"title_{title.lower()}_brier",
+            f"title_{title.lower()}_players",
+            "players",
+            tuple(f"title_{title.lower()}_gpp_q{q}" for q in (25, 50, 75)),
+        )
+        for title in CHESS_TITLES
+    ),
 ]
 
 
@@ -65,8 +89,8 @@ def main():
 
     lines: list[str] = [
         "## Combined Glicko-2 Sweep Summary\n\n",
-        "| Dataset | Cohort | Units | #1 Period | #1 Log-Loss | #1 Brier | Lila (`4.665d`) Δ Elo |\n",
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: |\n",
+        "| Dataset | Cohort | Units | Games/Period (Q25/50/75) | #1 Period | #1 Log-Loss | #1 Brier | Lila (`4.665d`) Δ Elo |\n",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |\n",
     ]
 
     for path in csv_files:
@@ -83,7 +107,7 @@ def main():
         lila_matches = np.flatnonzero(np.isclose(periods, LILA_RATING_PERIOD_DAYS, atol=1e-4))
         lila_idx = int(next(iter(lila_matches))) if len(lila_matches) > 0 else None
 
-        for title, ll_col, bs_col, cnt_col, unit_lbl in COHORTS:
+        for title, ll_col, bs_col, cnt_col, unit_lbl, gpp_cols in COHORTS:
             if ll_col not in first_row:
                 continue
             ll = np.array([float(r[ll_col]) for r in rows], dtype=float)
@@ -102,7 +126,15 @@ def main():
             else:
                 elo_str = "N/A"
 
-            lines.append(f"| `{dataset}` | {title} | {n_units:,} {unit_lbl} | `{periods[best_idx]:.3f}d` | `{ll[best_idx]:.6f}` | `{bs[best_idx]:.6f}` | {elo_str} |\n")
+            if gpp_cols and all(col in first_row for col in gpp_cols):
+                q25, q50, q75 = (float(rows[best_idx][col]) for col in gpp_cols)
+                gpp_str = f"`{q25:.2f} / {q50:.2f} / {q75:.2f}`"
+            else:
+                gpp_str = "N/A"
+
+            lines.append(
+                f"| `{dataset}` | {title} | {n_units:,} {unit_lbl} | {gpp_str} | `{periods[best_idx]:.3f}d` | `{ll[best_idx]:.6f}` | `{bs[best_idx]:.6f}` | {elo_str} |\n"
+            )
 
     output = "".join(lines)
     print(output)

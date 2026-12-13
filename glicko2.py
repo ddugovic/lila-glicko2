@@ -10,7 +10,7 @@ from glicko2_calc import (
     STANDARD_RANKABLE_RD,
     TAU,
 )
-from glicko2_cohorts import CHESS_TITLES, N_TITLE_COHORTS, compute_reference_rds
+from glicko2_cohorts import CHESS_TITLES, N_TITLE_COHORTS, TITLE_GPP_OFFSET, compute_reference_rds
 from glicko2_math import evaluate_rating_period
 
 
@@ -158,7 +158,7 @@ def _sweep_parallel(
     title_player_titles: np.ndarray,
 ):
     n_p = len(period_days_grid)
-    metrics = np.empty((n_p, 26 + 2 * N_TITLE_COHORTS), dtype=np.float64)
+    metrics = np.empty((n_p, TITLE_GPP_OFFSET + 3 * N_TITLE_COHORTS), dtype=np.float64)
     counts = np.empty((n_p, 24 + 2 * N_TITLE_COHORTS), dtype=np.int64)
 
     for idx in prange(n_p):

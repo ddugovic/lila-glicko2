@@ -2,7 +2,7 @@ import math
 
 import numpy as np
 
-from glicko2_cohorts import CHESS_TITLES
+from glicko2_cohorts import CHESS_TITLES, TITLE_GPP_OFFSET
 from partitions import LILA_RATING_PERIOD_DAYS
 
 
@@ -23,7 +23,18 @@ def build_cohorts():
         ("Player-Weighted: Established", 6, 7, 4, 8, 18, "Locked"),
         ("Player-Weighted: Rankable", 8, 9, 5, 9, 21, "Locked"),
     ]
-    cohorts.extend((f"Player-Weighted ({title})", 26 + 2 * idx, 27 + 2 * idx, 24 + 2 * idx, 25 + 2 * idx, None, "") for idx, title in enumerate(CHESS_TITLES))
+    for idx, title in enumerate(CHESS_TITLES):
+        cohorts.append(
+            (
+                f"Player-Weighted ({title})",
+                26 + 2 * idx,
+                27 + 2 * idx,
+                24 + 2 * idx,
+                25 + 2 * idx,
+                TITLE_GPP_OFFSET + 3 * idx,
+                "",
+            )
+        )
     return cohorts
 
 
@@ -131,6 +142,7 @@ def report_sweep_results(
                 "bot_player_ll,bot_player_brier,"
             )
             f.write(",".join(f"title_{title.lower()}_{metric}" for title in CHESS_TITLES for metric in ("ll", "brier")) + ",")
+            f.write(",".join(f"title_{title.lower()}_gpp_q{quartile}" for title in CHESS_TITLES for quartile in (25, 50, 75)) + ",")
             f.write(
                 "eval_games,all_players,est_players,rankable_players,"
                 "est_locked_players,rankable_locked_players,"
