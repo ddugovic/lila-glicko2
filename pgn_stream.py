@@ -1,6 +1,7 @@
 import calendar
 import io
 import urllib.request
+from urllib.parse import urlsplit
 
 import zstandard as zstd
 
@@ -25,14 +26,13 @@ RESULT_SCORES: dict[str, float] = {
 WANTED_KEYS: frozenset[bytes] = frozenset(
     {
         b"Event",
+        b"Site",
         b"White",
         b"Black",
         b"Result",
         b"UTCDate",
         b"UTCTime",
         b"TimeControl",
-        b"WhiteElo",
-        b"BlackElo",
         b"WhiteTitle",
         b"BlackTitle",
     }
@@ -44,6 +44,21 @@ def lichess_db_url(category: str, year_month: str) -> str:
     db_cat = LICHESS_DB_CATEGORY[category]
     host = ".".join(["database", "lichess", "org"])
     return f"https://{host}/{db_cat}/lichess_db_{db_cat}_rated_{year_month}.pgn.zst"
+
+
+def parse_game_id(site: str | None) -> str:
+    """Extracts a Lichess game ID from its PGN Site URL."""
+    if not site:
+        raise ValueError("Missing PGN Site tag; cannot determine Lichess game ID.")
+
+    parsed = urlsplit(site)
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"lichess.org", "www.lichess.org"}:
+        raise ValueError(f"Invalid Lichess game Site URL: {site!r}")
+
+    path_parts = parsed.path.strip("/").split("/")
+    if len(path_parts) != 1 or not path_parts[0] or not path_parts[0].isalnum():
+        raise ValueError(f"Invalid Lichess game ID in Site URL: {site!r}")
+    return path_parts[0]
 
 
 def iter_pgn_headers(url: str, timeout: int = 60):
@@ -118,20 +133,11 @@ def parse_utc_epoch(utc_date: str, utc_time: str) -> tuple[int, str] | None:
         return None
 
 
-def parse_optional_int(val: str | None) -> int | None:
-    if not val:
-        return None
-    try:
-        return int(val)
-    except ValueError:
-        return None
-
-
 def parse_game_row(
     tags: dict[str, str],
     start_date: str | None = None,
     end_date: str | None = None,
-) -> tuple[str, str, float, int, int | None, int | None, str, str, str, str] | None:
+) -> tuple[str, str, float, int, str, str, str, str] | None:
     """Validates and converts a rated PGN header dict into a typed row."""
     score = RESULT_SCORES.get(tags.get("Result", ""))
     if score is None:
@@ -161,8 +167,6 @@ def parse_game_row(
         black,
         score,
         timestamp,
-        parse_optional_int(tags.get("WhiteElo")),
-        parse_optional_int(tags.get("BlackElo")),
         time_control,
         speed,
         tags.get("WhiteTitle", ""),

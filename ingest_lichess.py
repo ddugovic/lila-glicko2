@@ -17,8 +17,6 @@ PARQUET_SCHEMA = pa.schema(
         ("black", pa.string()),
         ("score", pa.float64()),
         ("timestamp", pa.int64()),
-        ("white_elo", pa.int32()),
-        ("black_elo", pa.int32()),
         ("time_control", pa.string()),
         ("speed", pa.string()),
     ]
@@ -46,31 +44,29 @@ def stream_month_to_parquet(
     """Streams a single YYYY-MM .pgn.zst from database.lichess.org into a sorted ZSTD Parquet file."""
     url = lichess_db_url(category, year_month)
     raw_tmp = f"{out_path}.unsorted.tmp"
-    cols: list[list] = [[] for _ in range(8)]
+    cols: list[list] = [[] for _ in range(6)]
     total_written = 0
     writer: pq.ParquetWriter | None = None
 
     def flush_batch():
         nonlocal writer, total_written
-        if not cols:
+        if not cols[0]:
             return
         table = pa.Table.from_arrays(
             [
-                pa.array(cols, type=pa.string()),
-                pa.array(cols, type=pa.string()),
-                pa.array(cols, type=pa.float64()),
-                pa.array(cols, type=pa.int64()),
-                pa.array(cols, type=pa.int32()),
-                pa.array(cols, type=pa.int32()),
-                pa.array(cols, type=pa.string()),
-                pa.array(cols, type=pa.string()),
+                pa.array(cols[0], type=pa.string()),
+                pa.array(cols[1], type=pa.string()),
+                pa.array(cols[2], type=pa.float64()),
+                pa.array(cols[3], type=pa.int64()),
+                pa.array(cols[4], type=pa.string()),
+                pa.array(cols[5], type=pa.string()),
             ],
             schema=PARQUET_SCHEMA,
         )
         if writer is None:
             writer = pq.ParquetWriter(raw_tmp, PARQUET_SCHEMA, compression="zstd")
         writer.write_table(table)
-        total_written += len(cols)
+        total_written += len(cols[0])
         for c in cols:
             c.clear()
 
@@ -79,9 +75,9 @@ def stream_month_to_parquet(
             row = parse_game_row(tags)
             if row is None:
                 continue
-            for idx, val in enumerate(row):
-                cols[idx].append(val)
-            if len(cols) >= batch_size:
+            for idx in range(6):
+                cols[idx].append(row[idx])
+            if len(cols[0]) >= batch_size:
                 flush_batch()
 
         flush_batch()

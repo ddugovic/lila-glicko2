@@ -4,6 +4,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 import duckdb
+import pyarrow.parquet as pq
 from huggingface_hub import HfApi, hf_hub_download
 
 from lichess_loader import prepare_datasets_from_lichess
@@ -81,9 +82,13 @@ def prepare_datasets(
         label = make_label(cat, speed, part_tag, date_tag)
         out_path = f"{label}_rd_tuning.parquet"
         if not refresh and os.path.exists(out_path):
-            print(f"Using cached Parquet file: {out_path}")
-            ready[(cat, speed)] = (label, out_path)
-            continue
+            cached_columns = pq.read_schema(out_path).names
+            if "white_elo" not in cached_columns and "black_elo" not in cached_columns:
+                print(f"Using cached Parquet file: {out_path}")
+                ready[(cat, speed)] = (label, out_path)
+                continue
+            print(f"Rebuilding cached Parquet with unused Elo columns: {out_path}")
+            os.remove(out_path)
         by_repo[CATEGORY_REPOS[cat]].append((cat, speed, label, out_path))
 
     if not by_repo:
@@ -153,7 +158,7 @@ def prepare_datasets(
                                     White AS white, Black AS black,
                                     CASE Result WHEN '1-0' THEN 1.0 WHEN '0-1' THEN 0.0 WHEN '1/2-1/2' THEN 0.5 END AS score,
                                     epoch(UTCDate::DATE + UTCTime::TIME) AS timestamp,
-                                    WhiteElo AS white_elo, BlackElo AS black_elo, TimeControl AS time_control,
+                                    TimeControl AS time_control,
                                     COALESCE(WhiteTitle, '') AS white_title,
                                     COALESCE(BlackTitle, '') AS black_title
                                 FROM read_parquet('{local_raw}')

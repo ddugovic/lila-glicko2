@@ -101,6 +101,11 @@ jobs:
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
       - name: Prepare 2013 datasets from Lichess
         run: python3 lichess_loader.py --category all --partitions 2013
+      - name: Upload smoke-test hives to Hugging Face
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 upload_hives.py
       - name: Run 2013 end-to-end test across all categories
         run: |
           python3 tune_color_adv.py --category all --partitions 2013 --source lichess
@@ -135,6 +140,11 @@ jobs:
           SPEED="${{ github.event.inputs.speed }}"
           if [ "$SPEED" = "default" ]; then SPEED="all"; fi
           python3 lichess_loader.py --category standard --speed "$SPEED" --partitions ${{ github.event.inputs.partitions }}
+      - name: Upload prepared hives to Hugging Face
+        if: ${{ github.event.inputs.source == 'lichess' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 upload_hives.py
       - name: Run Glicko-2 tuning for standard
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -216,6 +226,11 @@ jobs:
             BASE_ARGS+=(--speed "${{ github.event.inputs.speed }}")
           fi
           python3 lichess_loader.py "${BASE_ARGS[@]}"
+      - name: Upload prepared hives to Hugging Face
+        if: ${{ github.event.inputs.source == 'lichess' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 upload_hives.py
       - name: Run Glicko-2 tuning for ${{ matrix.variant }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
