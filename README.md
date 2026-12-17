@@ -42,4 +42,6 @@ The uploader scans `data/<category>/year=YYYY/month=MM/<speed>.parquet`. Standar
 speeds go to separate repos such as `Toadofsky/blitz-chess-indexes`; each variant
 goes to its own repo such as `Toadofsky/atomic-chess-indexes`. Repositories are
 public, and uploading an existing partition replaces the file at the same path.
-Use `--owner` or `--data-dir` to override the defaults.
+Hive Parquets include the Lichess game ID as their first column. Use `--owner` or
+`--data-dir` to override the defaults. Cached hives without that leading column
+are rebuilt by the loader, and the uploader rejects hives that lack it.

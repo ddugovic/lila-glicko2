@@ -1,6 +1,7 @@
 import calendar
 import io
 import urllib.request
+from urllib.parse import urlsplit
 
 import zstandard as zstd
 
@@ -25,6 +26,7 @@ RESULT_SCORES: dict[str, float] = {
 WANTED_KEYS: frozenset[bytes] = frozenset(
     {
         b"Event",
+        b"Site",
         b"White",
         b"Black",
         b"Result",
@@ -44,6 +46,21 @@ def lichess_db_url(category: str, year_month: str) -> str:
     db_cat = LICHESS_DB_CATEGORY[category]
     host = ".".join(["database", "lichess", "org"])
     return f"https://{host}/{db_cat}/lichess_db_{db_cat}_rated_{year_month}.pgn.zst"
+
+
+def parse_game_id(site: str | None) -> str:
+    """Extracts a Lichess game ID from its PGN Site URL."""
+    if not site:
+        raise ValueError("Missing PGN Site tag; cannot determine Lichess game ID.")
+
+    parsed = urlsplit(site)
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"lichess.org", "www.lichess.org"}:
+        raise ValueError(f"Invalid Lichess game Site URL: {site!r}")
+
+    path_parts = parsed.path.strip("/").split("/")
+    if len(path_parts) != 1 or not path_parts[0] or not path_parts[0].isalnum():
+        raise ValueError(f"Invalid Lichess game ID in Site URL: {site!r}")
+    return path_parts[0]
 
 
 def iter_pgn_headers(url: str, timeout: int = 60):

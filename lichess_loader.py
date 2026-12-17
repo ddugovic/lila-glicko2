@@ -10,10 +10,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from partitions import expand_partitions, filter_available_year_months, first_available_month, make_label, resolve_targets
-from pgn_stream import iter_pgn_headers, lichess_db_url, parse_game_row
+from pgn_stream import iter_pgn_headers, lichess_db_url, parse_game_id, parse_game_row
 
 CHUNK_SCHEMA = pa.schema(
     [
+        ("game_id", pa.string()),
         ("white", pa.string()),
         ("black", pa.string()),
         ("score", pa.float64()),
@@ -57,7 +58,7 @@ def _stream_single_month(
     url = lichess_db_url(category, year_month)
     t_month = time.perf_counter()
     print(f"  [start] Streaming {category} {year_month} ({', '.join(sorted(wanted_speeds))})...")
-    buffers: dict[str, list[list]] = {s: [[] for _ in range(9)] for s in wanted_speeds}
+    buffers: dict[str, list[list]] = {s: [[] for _ in range(10)] for s in wanted_speeds}
     writers: dict[str, pq.ParquetWriter] = {}
     written_paths: dict[str, str] = {}
 
@@ -73,13 +74,14 @@ def _stream_single_month(
             [
                 pa.array(cols[0], type=pa.string()),
                 pa.array(cols[1], type=pa.string()),
-                pa.array(cols[2], type=pa.float64()),
-                pa.array(cols[3], type=pa.int64()),
-                pa.array(cols[4], type=pa.int32()),
+                pa.array(cols[2], type=pa.string()),
+                pa.array(cols[3], type=pa.float64()),
+                pa.array(cols[4], type=pa.int64()),
                 pa.array(cols[5], type=pa.int32()),
-                pa.array(cols[6], type=pa.string()),
+                pa.array(cols[6], type=pa.int32()),
                 pa.array(cols[7], type=pa.string()),
                 pa.array(cols[8], type=pa.string()),
+                pa.array(cols[9], type=pa.string()),
             ],
             schema=CHUNK_SCHEMA,
         )
@@ -102,13 +104,17 @@ def _stream_single_month(
                 matched.append(game_speed)
             if include_realtime and game_speed != "correspondence":
                 matched.append("realtime")
+            if not matched:
+                continue
+            game_id = parse_game_id(tags.get("Site"))
 
             for spd in matched:
                 buf = buffers[spd]
+                buf[0].append(game_id)
                 for col_i in range(7):
-                    buf[col_i].append(row[col_i])
-                buf[7].append(row[8])
-                buf[8].append(row[9])
+                    buf[col_i + 1].append(row[col_i])
+                buf[8].append(row[8])
+                buf[9].append(row[9])
                 if len(buf[0]) >= batch_size:
                     flush_speed(spd)
 
@@ -158,6 +164,9 @@ def prepare_datasets_from_lichess(
         target_months[(cat, speed)] = active_months
         for ym in active_months:
             out_path = hive_parquet_path(cat, ym, speed, base_dir=base_dir)
+            if os.path.exists(out_path) and pq.read_schema(out_path).names[:1] != ["game_id"]:
+                print(f"Rebuilding cached Hive without leading game_id column: {out_path}")
+                os.remove(out_path)
             if refresh or not os.path.exists(out_path):
                 missing_by_cat_month[(cat, ym)].add(speed)
 

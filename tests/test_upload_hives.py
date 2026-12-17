@@ -2,7 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from upload_hives import destination_for_hive, upload_hives
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from upload_hives import destination_for_hive, discover_hives, upload_hives
 
 
 class FakeHfApi:
@@ -36,7 +39,7 @@ class UploadHivesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             hive = Path(temp_dir) / "standard/year=2025/month=03/blitz.parquet"
             hive.parent.mkdir(parents=True)
-            hive.write_bytes(b"fixture")
+            pq.write_table(pa.table({"game_id": ["fixture"], "white": ["alpha"]}), hive)
             api = FakeHfApi()
 
             self.assertEqual(upload_hives(temp_dir, api=api), 1)
@@ -48,6 +51,15 @@ class UploadHivesTests(unittest.TestCase):
         self.assertEqual(len(api.uploads), 2)
         self.assertEqual(api.uploads[0]["repo_id"], "Toadofsky/blitz-chess-indexes")
         self.assertEqual(api.uploads[0]["path_in_repo"], api.uploads[1]["path_in_repo"])
+
+    def test_rejects_hives_without_game_id_as_first_column(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            hive = Path(temp_dir) / "standard/year=2025/month=03/blitz.parquet"
+            hive.parent.mkdir(parents=True)
+            pq.write_table(pa.table({"white": ["alpha"]}), hive)
+
+            with self.assertRaisesRegex(ValueError, "game_id as its first column"):
+                discover_hives(temp_dir)
 
 
 if __name__ == "__main__":
