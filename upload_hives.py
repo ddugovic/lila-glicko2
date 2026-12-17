@@ -2,6 +2,8 @@ import argparse
 import os
 from pathlib import Path
 
+import pyarrow.parquet as pq
+
 from partitions import CATEGORY_REPOS, VALID_SPEEDS
 
 DEFAULT_OWNER = "Toadofsky"
@@ -15,6 +17,13 @@ def discover_hives(data_dir: str | Path) -> list[tuple[Path, str, str, str, str]
 
     hives = []
     for path in sorted(root.glob("*/year=*/month=*/*.parquet")):
+        if path.stat().st_size == 0:
+            print(f"Skipping empty Hive file: {path}")
+            continue
+        if pq.ParquetFile(path).metadata.num_rows == 0:
+            print(f"Skipping Hive file with no rows: {path}")
+            continue
+
         category, year_partition, month_partition, filename = path.relative_to(root).parts
         year = year_partition.removeprefix("year=")
         month = month_partition.removeprefix("month=")
@@ -43,9 +52,14 @@ def destination_for_hive(owner: str, category: str, year: str, month: str, speed
 
 def upload_hives(data_dir: str | Path = "data", owner: str = DEFAULT_OWNER, hf_token: str | None = None, api=None) -> int:
     """Uploads local hives to public HF dataset repos, replacing matching remote paths."""
+    if not Path(data_dir).is_dir():
+        print(f"No Hive data directory at {data_dir}; nothing to upload.")
+        return 0
+
     hives = discover_hives(data_dir)
     if not hives:
-        raise FileNotFoundError(f"No Hive Parquet files found under {data_dir}")
+        print(f"No Hive Parquet files found under {data_dir}; nothing to upload.")
+        return 0
 
     if api is None:
         from huggingface_hub import HfApi

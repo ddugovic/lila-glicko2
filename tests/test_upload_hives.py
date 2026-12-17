@@ -40,6 +40,9 @@ class UploadHivesTests(unittest.TestCase):
             hive = Path(temp_dir) / "standard/year=2025/month=03/blitz.parquet"
             hive.parent.mkdir(parents=True)
             pq.write_table(pa.table({"game_id": ["fixture"], "white": ["alpha"]}), hive)
+            empty_hive = hive.with_name("bullet.parquet")
+            pq.write_table(pa.table({"game_id": pa.array([], type=pa.string()), "white": pa.array([], type=pa.string())}), empty_hive)
+            (hive.parent / "rapid.parquet").touch()
             api = FakeHfApi()
 
             self.assertEqual(upload_hives(temp_dir, api=api), 1)
@@ -51,6 +54,15 @@ class UploadHivesTests(unittest.TestCase):
         self.assertEqual(len(api.uploads), 2)
         self.assertEqual(api.uploads[0]["repo_id"], "Toadofsky/blitz-chess-indexes")
         self.assertEqual(api.uploads[0]["path_in_repo"], api.uploads[1]["path_in_repo"])
+
+    def test_empty_data_directories_skip_upload(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            missing = Path(temp_dir) / "missing"
+            empty = Path(temp_dir) / "empty"
+            empty.mkdir()
+
+            self.assertEqual(upload_hives(missing), 0)
+            self.assertEqual(upload_hives(empty), 0)
 
 
 if __name__ == "__main__":
