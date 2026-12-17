@@ -44,9 +44,9 @@ on:
         required: true
         default: "2018"
       source:
-        description: "Data source (database.lichess.org or Hugging Face)"
+        description: "Data source (Toadofsky Hugging Face hives or database.lichess.org)"
         required: true
-        default: "lichess"
+        default: "hf"
         type: choice
         options:
           - lichess
