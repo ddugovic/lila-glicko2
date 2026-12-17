@@ -19,8 +19,6 @@ CHUNK_SCHEMA = pa.schema(
         ("black", pa.string()),
         ("score", pa.float64()),
         ("timestamp", pa.int64()),
-        ("white_elo", pa.int32()),
-        ("black_elo", pa.int32()),
         ("time_control", pa.string()),
         ("white_title", pa.string()),
         ("black_title", pa.string()),
@@ -58,7 +56,7 @@ def _stream_single_month(
     url = lichess_db_url(category, year_month)
     t_month = time.perf_counter()
     print(f"  [start] Streaming {category} {year_month} ({', '.join(sorted(wanted_speeds))})...")
-    buffers: dict[str, list[list]] = {s: [[] for _ in range(10)] for s in wanted_speeds}
+    buffers: dict[str, list[list]] = {s: [[] for _ in range(8)] for s in wanted_speeds}
     writers: dict[str, pq.ParquetWriter] = {}
     written_paths: dict[str, str] = {}
 
@@ -77,11 +75,9 @@ def _stream_single_month(
                 pa.array(cols[2], type=pa.string()),
                 pa.array(cols[3], type=pa.float64()),
                 pa.array(cols[4], type=pa.int64()),
-                pa.array(cols[5], type=pa.int32()),
-                pa.array(cols[6], type=pa.int32()),
+                pa.array(cols[5], type=pa.string()),
+                pa.array(cols[6], type=pa.string()),
                 pa.array(cols[7], type=pa.string()),
-                pa.array(cols[8], type=pa.string()),
-                pa.array(cols[9], type=pa.string()),
             ],
             schema=CHUNK_SCHEMA,
         )
@@ -111,10 +107,11 @@ def _stream_single_month(
             for spd in matched:
                 buf = buffers[spd]
                 buf[0].append(game_id)
-                for col_i in range(7):
+                for col_i in range(4):
                     buf[col_i + 1].append(row[col_i])
-                buf[8].append(row[8])
-                buf[9].append(row[9])
+                buf[5].append(row[6])
+                buf[6].append(row[8])
+                buf[7].append(row[9])
                 if len(buf[0]) >= batch_size:
                     flush_speed(spd)
 

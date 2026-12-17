@@ -48,6 +48,10 @@ class HiveGameIdTests(unittest.TestCase):
 
                 self.assertEqual(CHUNK_SCHEMA.names[0], "game_id")
                 table = pq.read_table(written_paths["blitz"])
+                self.assertEqual(
+                    table.column_names,
+                    ["game_id", "white", "black", "score", "timestamp", "time_control", "white_title", "black_title"],
+                )
                 self.assertEqual(table["game_id"].to_pylist(), ["PpwPOZMq"])
             finally:
                 os.chdir(original_cwd)
