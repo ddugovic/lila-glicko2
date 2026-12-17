@@ -135,6 +135,11 @@ jobs:
           SPEED="${{ github.event.inputs.speed }}"
           if [ "$SPEED" = "default" ]; then SPEED="all"; fi
           python3 lichess_loader.py --category standard --speed "$SPEED" --partitions ${{ github.event.inputs.partitions }}
+      - name: Upload prepared hives to Hugging Face
+        if: ${{ github.event.inputs.source == 'lichess' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 upload_hives.py
       - name: Run Glicko-2 tuning for standard
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -216,6 +221,11 @@ jobs:
             BASE_ARGS+=(--speed "${{ github.event.inputs.speed }}")
           fi
           python3 lichess_loader.py "${BASE_ARGS[@]}"
+      - name: Upload prepared hives to Hugging Face
+        if: ${{ github.event.inputs.source == 'lichess' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 upload_hives.py
       - name: Run Glicko-2 tuning for ${{ matrix.variant }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
