@@ -38,6 +38,14 @@ CATEGORY_REPOS: dict[str, str] = {
     "three-check": "Lichess/three-check-chess-games",
 }
 
+HIVE_REPO_OWNER = "Toadofsky"
+
+
+def hive_repo_id(category: str, speed: str) -> str:
+    repo_name = f"{speed}-chess-indexes" if category == "standard" else f"{category}-chess-indexes"
+    return f"{HIVE_REPO_OWNER}/{repo_name}"
+
+
 VARIANT_CATEGORIES = [c for c in CATEGORY_REPOS if c != "standard"]
 STANDARD_SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"]
 VALID_SPEEDS = ["realtime", *STANDARD_SPEEDS]

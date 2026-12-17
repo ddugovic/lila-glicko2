@@ -46,3 +46,6 @@ Hive Parquets include the Lichess game ID as their first column. Use `--owner` o
 `--data-dir` to override the defaults. Cached hives without that leading column
 or containing Elo columns are rebuilt by the loader. Both the Lichess and
 Hugging Face ingestion paths omit the unused player Elo columns.
+
+Use `--source hf` in tuning/report commands to load the prepared Hive indexes
+from the corresponding `Toadofsky/*-chess-indexes` dataset repositories.
