@@ -44,5 +44,5 @@ goes to its own repo such as `Toadofsky/atomic-chess-indexes`. Repositories are
 public, and uploading an existing partition replaces the file at the same path.
 Hive Parquets include the Lichess game ID as their first column. Use `--owner` or
 `--data-dir` to override the defaults. Cached hives without that leading column
-are rebuilt by the loader, and the uploader rejects hives that lack it. Hive
-files omit the unused player Elo columns.
+or containing Elo columns are rebuilt by the loader. Both the Lichess and
+Hugging Face ingestion paths omit the unused player Elo columns.

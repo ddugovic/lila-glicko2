@@ -2,8 +2,6 @@ import argparse
 import os
 from pathlib import Path
 
-import pyarrow.parquet as pq
-
 from partitions import CATEGORY_REPOS, VALID_SPEEDS
 
 DEFAULT_OWNER = "Toadofsky"
@@ -30,8 +28,6 @@ def discover_hives(data_dir: str | Path) -> list[tuple[Path, str, str, str, str]
             raise ValueError(f"Invalid month partition in path: {path}")
         if speed not in VALID_SPEEDS or (category == "standard" and speed == "realtime"):
             raise ValueError(f"Invalid speed partition in path: {path}")
-        if pq.read_schema(path).names[:1] != ["game_id"]:
-            raise ValueError(f"Hive Parquet must have game_id as its first column: {path}")
 
         hives.append((path, category, year, month, speed))
     return hives

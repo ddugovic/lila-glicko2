@@ -33,8 +33,6 @@ WANTED_KEYS: frozenset[bytes] = frozenset(
         b"UTCDate",
         b"UTCTime",
         b"TimeControl",
-        b"WhiteElo",
-        b"BlackElo",
         b"WhiteTitle",
         b"BlackTitle",
     }
@@ -135,20 +133,11 @@ def parse_utc_epoch(utc_date: str, utc_time: str) -> tuple[int, str] | None:
         return None
 
 
-def parse_optional_int(val: str | None) -> int | None:
-    if not val:
-        return None
-    try:
-        return int(val)
-    except ValueError:
-        return None
-
-
 def parse_game_row(
     tags: dict[str, str],
     start_date: str | None = None,
     end_date: str | None = None,
-) -> tuple[str, str, float, int, int | None, int | None, str, str, str, str] | None:
+) -> tuple[str, str, float, int, str, str, str, str] | None:
     """Validates and converts a rated PGN header dict into a typed row."""
     score = RESULT_SCORES.get(tags.get("Result", ""))
     if score is None:
@@ -178,8 +167,6 @@ def parse_game_row(
         black,
         score,
         timestamp,
-        parse_optional_int(tags.get("WhiteElo")),
-        parse_optional_int(tags.get("BlackElo")),
         time_control,
         speed,
         tags.get("WhiteTitle", ""),

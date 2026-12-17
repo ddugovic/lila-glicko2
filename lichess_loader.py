@@ -94,7 +94,7 @@ def _stream_single_month(
             row = parse_game_row(tags, start_date=start_date, end_date=end_date)
             if row is None:
                 continue
-            game_speed = row[7]
+            game_speed = row[5]
             matched: list[str] = []
             if game_speed in wanted_speeds and filter_available_year_months(category, game_speed, [year_month]):
                 matched.append(game_speed)
@@ -109,9 +109,9 @@ def _stream_single_month(
                 buf[0].append(game_id)
                 for col_i in range(4):
                     buf[col_i + 1].append(row[col_i])
-                buf[5].append(row[6])
-                buf[6].append(row[8])
-                buf[7].append(row[9])
+                buf[5].append(row[4])
+                buf[6].append(row[6])
+                buf[7].append(row[7])
                 if len(buf[0]) >= batch_size:
                     flush_speed(spd)
 
@@ -161,9 +161,11 @@ def prepare_datasets_from_lichess(
         target_months[(cat, speed)] = active_months
         for ym in active_months:
             out_path = hive_parquet_path(cat, ym, speed, base_dir=base_dir)
-            if os.path.exists(out_path) and pq.read_schema(out_path).names[:1] != ["game_id"]:
-                print(f"Rebuilding cached Hive without leading game_id column: {out_path}")
-                os.remove(out_path)
+            if os.path.exists(out_path):
+                cached_columns = pq.read_schema(out_path).names
+                if cached_columns[:1] != ["game_id"] or "white_elo" in cached_columns or "black_elo" in cached_columns:
+                    print(f"Rebuilding cached Hive with an outdated schema: {out_path}")
+                    os.remove(out_path)
             if refresh or not os.path.exists(out_path):
                 missing_by_cat_month[(cat, ym)].add(speed)
 
