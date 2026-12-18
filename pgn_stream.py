@@ -23,21 +23,6 @@ RESULT_SCORES: dict[str, float] = {
     "1/2-1/2": 0.5,
 }
 
-WANTED_KEYS: frozenset[bytes] = frozenset(
-    {
-        b"Event",
-        b"Site",
-        b"White",
-        b"Black",
-        b"Result",
-        b"UTCDate",
-        b"UTCTime",
-        b"TimeControl",
-        b"WhiteTitle",
-        b"BlackTitle",
-    }
-)
-
 
 def lichess_db_url(category: str, year_month: str) -> str:
     """Builds the official Lichess database URL for a category and YYYY-MM string."""
@@ -69,25 +54,44 @@ def iter_pgn_headers(url: str, timeout: int = 60):
         with dctx.stream_reader(resp, read_size=1 << 20) as zreader:
             byte_stream = io.BufferedReader(zreader, buffer_size=1 << 20)
             tags: dict[str, str] = {}
-            in_moves = False
+            in_headers = False
 
             for raw_line in byte_stream:
                 if raw_line.startswith(b"["):
-                    if in_moves and tags:
+                    in_headers = True
+                    b1 = raw_line[1]
+                    if b1 == 87:  # 'W'
+                        if raw_line.startswith(b'[White "'):
+                            tags["White"] = raw_line.rstrip(b"\r\n")[8:-1].decode("utf-8", errors="replace")
+                        elif raw_line.startswith(b'[WhiteTitle "'):
+                            tags["WhiteTitle"] = raw_line.rstrip(b"\r\n")[13:-1].decode("utf-8", errors="replace")
+                    elif b1 == 66:  # 'B'
+                        if raw_line.startswith(b'[Black "'):
+                            tags["Black"] = raw_line.rstrip(b"\r\n")[8:-1].decode("utf-8", errors="replace")
+                        elif raw_line.startswith(b'[BlackTitle "'):
+                            tags["BlackTitle"] = raw_line.rstrip(b"\r\n")[13:-1].decode("utf-8", errors="replace")
+                    elif b1 == 82:  # 'R'
+                        if raw_line.startswith(b'[Result "'):
+                            tags["Result"] = raw_line.rstrip(b"\r\n")[9:-1].decode("utf-8", errors="replace")
+                    elif b1 == 83:  # 'S'
+                        if raw_line.startswith(b'[Site "'):
+                            tags["Site"] = raw_line.rstrip(b"\r\n")[7:-1].decode("utf-8", errors="replace")
+                    elif b1 == 85:  # 'U'
+                        if raw_line.startswith(b'[UTCDate "'):
+                            tags["UTCDate"] = raw_line.rstrip(b"\r\n")[10:-1].decode("utf-8", errors="replace")
+                        elif raw_line.startswith(b'[UTCTime "'):
+                            tags["UTCTime"] = raw_line.rstrip(b"\r\n")[10:-1].decode("utf-8", errors="replace")
+                    elif b1 == 84:  # 'T'
+                        if raw_line.startswith(b'[TimeControl "'):
+                            tags["TimeControl"] = raw_line.rstrip(b"\r\n")[14:-1].decode("utf-8", errors="replace")
+                    elif b1 == 69:  # 'E'
+                        if raw_line.startswith(b'[Event "'):
+                            tags["Event"] = raw_line.rstrip(b"\r\n")[8:-1].decode("utf-8", errors="replace")
+                elif in_headers:
+                    if tags:
                         yield tags
                         tags = {}
-                        in_moves = False
-
-                    space_idx = raw_line.find(b" ")
-                    if space_idx != -1:
-                        key_bytes = raw_line[1:space_idx]
-                        if key_bytes in WANTED_KEYS:
-                            first_q = raw_line.find(b'"', space_idx + 1)
-                            last_q = raw_line.rfind(b'"')
-                            if first_q != -1 and last_q > first_q:
-                                tags[key_bytes.decode("ascii")] = raw_line[first_q + 1 : last_q].decode("utf-8", errors="replace")
-                elif tags:
-                    in_moves = True
+                    in_headers = False
 
             if tags:
                 yield tags
