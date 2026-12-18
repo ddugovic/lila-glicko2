@@ -1,5 +1,9 @@
 import calendar
 import io
+import shutil
+import subprocess
+import tempfile
+import threading
 import urllib.request
 from urllib.parse import urlsplit
 
@@ -61,36 +65,87 @@ def parse_game_id(site: str | None) -> str:
     return path_parts[0]
 
 
+def _iter_header_tags(byte_stream):
+    tags: dict[str, str] = {}
+    in_moves = False
+
+    for raw_line in byte_stream:
+        if raw_line.startswith(b"["):
+            if in_moves and tags:
+                yield tags
+                tags = {}
+                in_moves = False
+
+            space_idx = raw_line.find(b" ")
+            if space_idx != -1:
+                key_bytes = raw_line[1:space_idx]
+                if key_bytes in WANTED_KEYS:
+                    first_q = raw_line.find(b'"', space_idx + 1)
+                    last_q = raw_line.rfind(b'"')
+                    if first_q != -1 and last_q > first_q:
+                        tags[key_bytes.decode("ascii")] = raw_line[first_q + 1 : last_q].decode("utf-8", errors="replace")
+        elif tags:
+            in_moves = True
+
+    if tags:
+        yield tags
+
+
+def _iter_pgn_extract_headers(source, executable: str):
+    """Runs the native PGN parser while streaming decompressed input through its stdin."""
+    command = [executable]
+    with tempfile.TemporaryFile() as stderr_file:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr_file)
+        input_errors: list[Exception] = []
+
+        def feed_parser():
+            try:
+                assert process.stdin is not None
+                while chunk := source.read(1 << 20):
+                    process.stdin.write(chunk)
+            except BrokenPipeError:
+                pass
+            except Exception as exc:
+                input_errors.append(exc)
+            finally:
+                if process.stdin is not None:
+                    process.stdin.close()
+
+        feeder = threading.Thread(target=feed_parser, daemon=True)
+        feeder.start()
+        try:
+            assert process.stdout is not None
+            with io.BufferedReader(process.stdout, buffer_size=1 << 20) as output:
+                yield from _iter_header_tags(output)
+            return_code = process.wait()
+            feeder.join()
+            stderr_file.seek(0)
+            stderr = stderr_file.read().decode("utf-8", errors="replace")
+            if return_code:
+                raise subprocess.CalledProcessError(return_code, command, stderr=stderr)
+            if input_errors:
+                raise input_errors[0]
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait()
+            if process.stdin is not None:
+                process.stdin.close()
+            if feeder.is_alive():
+                feeder.join(timeout=1)
+
+
 def iter_pgn_headers(url: str, timeout: int = 60):
     """Streams a .pgn.zst URL and yields one dict of PGN header tags per game."""
     req = urllib.request.Request(url, headers={"User-Agent": "ddugovic/lila-glicko2"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         dctx = zstd.ZstdDecompressor()
         with dctx.stream_reader(resp, read_size=1 << 20) as zreader:
-            byte_stream = io.BufferedReader(zreader, buffer_size=1 << 20)
-            tags: dict[str, str] = {}
-            in_moves = False
-
-            for raw_line in byte_stream:
-                if raw_line.startswith(b"["):
-                    if in_moves and tags:
-                        yield tags
-                        tags = {}
-                        in_moves = False
-
-                    space_idx = raw_line.find(b" ")
-                    if space_idx != -1:
-                        key_bytes = raw_line[1:space_idx]
-                        if key_bytes in WANTED_KEYS:
-                            first_q = raw_line.find(b'"', space_idx + 1)
-                            last_q = raw_line.rfind(b'"')
-                            if first_q != -1 and last_q > first_q:
-                                tags[key_bytes.decode("ascii")] = raw_line[first_q + 1 : last_q].decode("utf-8", errors="replace")
-                elif tags:
-                    in_moves = True
-
-            if tags:
-                yield tags
+            executable = shutil.which("pgn-extract")
+            if executable:
+                yield from _iter_pgn_extract_headers(zreader, executable)
+            else:
+                yield from _iter_header_tags(io.BufferedReader(zreader, buffer_size=1 << 20))
 
 
 def classify_speed(event: str, time_control: str) -> str | None:

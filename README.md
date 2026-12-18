@@ -51,3 +51,11 @@ Zero-byte and zero-row Parquet files are skipped rather than uploaded.
 
 Use `--source hf` in tuning/report commands to load the prepared Hive indexes
 from the corresponding `Toadofsky/*-chess-indexes` dataset repositories.
+
+### High-throughput Lichess PGN parsing
+
+Both Lichess ingestion paths automatically use `pgn-extract` when it is
+available on `PATH`, streaming decompressed PGN through the native parser.
+Install `pgn-extract` for maximum throughput on multi-gigabyte database dumps.
+If it is unavailable, ingestion falls back to the built-in Python header
+scanner.
