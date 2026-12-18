@@ -61,36 +61,38 @@ def parse_game_id(site: str | None) -> str:
     return path_parts[0]
 
 
+def _iter_header_tags(byte_stream):
+    tags: dict[str, str] = {}
+    in_headers = False
+
+    for raw_line in byte_stream:
+        if raw_line.startswith(b"["):
+            in_headers = True
+            space_idx = raw_line.find(b" ")
+            if space_idx != -1:
+                key_bytes = raw_line[1:space_idx]
+                if key_bytes in WANTED_KEYS:
+                    first_q = raw_line.find(b'"', space_idx + 1)
+                    last_q = raw_line.rfind(b'"')
+                    if first_q != -1 and last_q > first_q:
+                        tags[key_bytes.decode("ascii")] = raw_line[first_q + 1 : last_q].decode("utf-8", errors="replace")
+        elif in_headers:
+            if tags:
+                yield tags
+            tags = {}
+            in_headers = False
+
+    if tags:
+        yield tags
+
+
 def iter_pgn_headers(url: str, timeout: int = 60):
     """Streams a .pgn.zst URL and yields one dict of PGN header tags per game."""
     req = urllib.request.Request(url, headers={"User-Agent": "ddugovic/lila-glicko2"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         dctx = zstd.ZstdDecompressor()
         with dctx.stream_reader(resp, read_size=1 << 20) as zreader:
-            byte_stream = io.BufferedReader(zreader, buffer_size=1 << 20)
-            tags: dict[str, str] = {}
-            in_moves = False
-
-            for raw_line in byte_stream:
-                if raw_line.startswith(b"["):
-                    if in_moves and tags:
-                        yield tags
-                        tags = {}
-                        in_moves = False
-
-                    space_idx = raw_line.find(b" ")
-                    if space_idx != -1:
-                        key_bytes = raw_line[1:space_idx]
-                        if key_bytes in WANTED_KEYS:
-                            first_q = raw_line.find(b'"', space_idx + 1)
-                            last_q = raw_line.rfind(b'"')
-                            if first_q != -1 and last_q > first_q:
-                                tags[key_bytes.decode("ascii")] = raw_line[first_q + 1 : last_q].decode("utf-8", errors="replace")
-                elif tags:
-                    in_moves = True
-
-            if tags:
-                yield tags
+            yield from _iter_header_tags(io.BufferedReader(zreader, buffer_size=1 << 20))
 
 
 def classify_speed(event: str, time_control: str) -> str | None:
