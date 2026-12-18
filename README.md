@@ -54,8 +54,6 @@ from the corresponding `Toadofsky/*-chess-indexes` dataset repositories.
 
 ### High-throughput Lichess PGN parsing
 
-Both Lichess ingestion paths automatically use `pgn-extract` when it is
-available on `PATH`, streaming decompressed PGN through the native parser.
-Install `pgn-extract` for maximum throughput on multi-gigabyte database dumps.
-If it is unavailable, ingestion falls back to the built-in Python header
-scanner.
+Both Lichess ingestion paths scan decompressed PGN as a byte stream and decode
+only the header tags they use. Movetext is never parsed, which keeps ingestion
+lightweight for multi-gigabyte database dumps.
