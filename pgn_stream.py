@@ -1,5 +1,6 @@
 import calendar
 import io
+import os
 import urllib.request
 from urllib.parse import urlsplit
 
@@ -32,9 +33,10 @@ def lichess_db_url(category: str, year_month: str) -> str:
 
 
 def parse_game_id(site: str | None) -> str:
-    """Extracts a Lichess game ID from its PGN Site URL."""
+    """Extracts a Lichess game ID from its PGN Site URL using fast prefix slicing."""
     if not site:
         raise ValueError("Missing PGN Site tag; cannot determine Lichess game ID.")
+
     if site.startswith("https://lichess.org"):
         game_id = site[20:]
     elif site.startswith("http://lichess.org"):
@@ -50,10 +52,15 @@ def parse_game_id(site: str | None) -> str:
     return game_id
 
 
-def iter_pgn_headers(url: str, timeout: int = 60):
-    """Streams a .pgn.zst URL and yields one dict of PGN header tags per game."""
-    req = urllib.request.Request(url, headers={"User-Agent": "ddugovic/lila-glicko2"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+def iter_pgn_headers(source: str, timeout: int = 60):
+    """Streams a local .pgn.zst file (or HTTP URL) and yields one dict of PGN header tags per game."""
+    if os.path.exists(source):
+        raw_stream = open(source, "rb")
+    else:
+        req = urllib.request.Request(source, headers={"User-Agent": "ddugovic/lila-glicko2"})
+        raw_stream = urllib.request.urlopen(req, timeout=timeout)
+
+    with raw_stream as resp:
         dctx = zstd.ZstdDecompressor()
         with dctx.stream_reader(resp, read_size=1 << 20) as zreader:
             byte_stream = io.BufferedReader(zreader, buffer_size=1 << 20)
