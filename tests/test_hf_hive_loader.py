@@ -30,6 +30,7 @@ class HfHiveLoaderTests(unittest.TestCase):
                 root = Path(temp_dir)
                 os.chdir(root)
                 hive = root / "source.parquet"
+                timestamps = (1577836800, 1577923200)
                 pq.write_table(
                     pa.table(
                         {
@@ -37,7 +38,7 @@ class HfHiveLoaderTests(unittest.TestCase):
                             "white": ["alpha", "gamma"],
                             "black": ["beta", "delta"],
                             "score": [1.0, 0.5],
-                            "timestamp": [1577836800, 1577923200],
+                            "timestamp": list(timestamps),
                             "time_control": ["180+0", "180+0"],
                             "white_title": ["FM", ""],
                             "black_title": ["", "IM"],
@@ -70,7 +71,10 @@ class HfHiveLoaderTests(unittest.TestCase):
                 self.assertEqual(hive_repo_id("atomic", "realtime"), "Toadofsky/atomic-chess-indexes")
                 path = ready[("standard", "blitz")][1]
                 result = pq.read_table(path)
-                self.assertEqual(result.column_names, ["white", "black", "score", "timestamp", "time_control", "white_title", "black_title"])
+                self.assertEqual(
+                    result.column_names,
+                    ["white", "black", "score", "timestamp", "time_control", "white_title", "black_title"],
+                )
                 self.assertEqual(result["white"].to_pylist(), ["alpha"])
                 self.assertEqual(result["white_title"].to_pylist(), ["FM"])
                 self.assertNotIn("game_id", result.column_names)

@@ -100,7 +100,7 @@ jobs:
           path: "**/__pycache__"
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
       - name: Run unit tests
-        run: python3 -m pytest
+        run: python3 -m unittest discover -s tests
       - name: Prepare 2013 datasets from Lichess
         run: python3 lichess_loader.py --category all --partitions 2013
       - name: Upload smoke-test hives to Hugging Face
