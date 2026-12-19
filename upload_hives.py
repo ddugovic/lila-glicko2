@@ -1,5 +1,6 @@
 import argparse
 import os
+import time
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -75,13 +76,22 @@ def upload_hives(data_dir: str | Path = "data", owner: str = DEFAULT_OWNER, hf_t
             prepared_repos.add(repo_id)
 
         print(f"Uploading {path} -> {repo_id}/{path_in_repo} (replaces any existing file at that path)")
-        api.upload_file(
-            path_or_fileobj=str(path),
-            path_in_repo=path_in_repo,
-            repo_id=repo_id,
-            repo_type="dataset",
-            token=hf_token,
-        )
+        for attempt in range(1, 5):
+            try:
+                api.upload_file(
+                    path_or_fileobj=str(path),
+                    path_in_repo=path_in_repo,
+                    repo_id=repo_id,
+                    repo_type="dataset",
+                    token=hf_token,
+                )
+                break
+            except Exception as exc:
+                if attempt == 4:
+                    raise
+                wait_s = 2**attempt
+                print(f"  Upload attempt {attempt} failed ({exc}); retrying in {wait_s}s...")
+                time.sleep(wait_s)
 
     return len(hives)
 
