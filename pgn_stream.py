@@ -35,15 +35,19 @@ def parse_game_id(site: str | None) -> str:
     """Extracts a Lichess game ID from its PGN Site URL."""
     if not site:
         raise ValueError("Missing PGN Site tag; cannot determine Lichess game ID.")
+    if site.startswith("https://lichess.org"):
+        game_id = site[20:]
+    elif site.startswith("http://lichess.org"):
+        game_id = site[19:]
+    else:
+        parsed = urlsplit(site)
+        if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"lichess.org", "www.lichess.org"}:
+            raise ValueError(f"Invalid Lichess game Site URL: {site!r}")
+        game_id = parsed.path.strip("/")
 
-    parsed = urlsplit(site)
-    if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"lichess.org", "www.lichess.org"}:
-        raise ValueError(f"Invalid Lichess game Site URL: {site!r}")
-
-    path_parts = parsed.path.strip("/").split("/")
-    if len(path_parts) != 1 or not path_parts[0] or not path_parts[0].isalnum():
+    if not game_id or "/" in game_id or not game_id.isalnum():
         raise ValueError(f"Invalid Lichess game ID in Site URL: {site!r}")
-    return path_parts[0]
+    return game_id
 
 
 def iter_pgn_headers(url: str, timeout: int = 60):
