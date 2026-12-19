@@ -125,21 +125,11 @@ jobs:
         with:
           python-version: "3.11"
       - id: expand
+        env:
+          RAW_PARTITIONS: ${{ github.event.inputs.partitions }}
         run: |
-          python3 -c '
-          import json
-          from partitions import expand_partitions
-          raw = "${{ github.event.inputs.partitions }}".split()
-          months = []
-          for tok in expand_partitions(raw):
-              if len(tok) == 4 and tok.isdigit():
-                  months.extend(f"{tok}-{m:02d}" for m in range(1, 13))
-              else:
-                  y, _, m = tok.partition("-")
-                  months.append(f"{y}-{m.zfill(2)}")
-          with open("${{ env.GITHUB_OUTPUT }}", "a") as f:
-              f.write(f"months={json.dumps(months)}\n")
-          '
+          MONTHS=$(python3 partitions.py $RAW_PARTITIONS)
+          echo "months=$MONTHS" >> "$GITHUB_OUTPUT"
 
   ingest-standard:
     needs: prepare-standard-matrix
@@ -150,10 +140,9 @@ jobs:
       matrix:
         month: ${{ fromJSON(needs.prepare-standard-matrix.outputs.months) }}
     steps:
-      - name: Free up disk space & install aria2
+      - name: Free up disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo apt-get update -qq && sudo apt-get install -y -qq aria2
           df -h
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -166,7 +155,7 @@ jobs:
         run: |
           SPEED="${{ github.event.inputs.speed }}"
           if [ "$SPEED" = "default" ]; then SPEED="all"; fi
-          python3 lichess_loader.py --category standard --speed "$SPEED" --partitions "${{ matrix.month }}" --wave-size 1
+          python3 lichess_loader.py --category standard --speed "$SPEED" --partitions "${{ matrix.month }}"
       - name: Upload ${{ matrix.month }} hives to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}

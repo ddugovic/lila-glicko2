@@ -178,3 +178,28 @@ def make_label(category: str, speed: str, part_tag: str, date_tag: str) -> str:
     cat_slug = category.replace("-", "_")
     base = speed if category == "standard" else (cat_slug if speed == "realtime" else f"{cat_slug}_{speed}")
     return f"{base}_{part_tag}{date_tag}"
+
+
+def expand_year_months(partitions: list[str]) -> list[str]:
+    month_list: list[str] = []
+    for token in expand_partitions(partitions):
+        if len(token) == 4 and token.isdigit():
+            month_list.extend(f"{token}-{m:02d}" for m in range(1, 13))
+        else:
+            y, _, m = token.partition("-")
+            month_list.append(f"{y}-{m.zfill(2)}")
+    return month_list
+
+
+def main() -> None:
+    import argparse
+    import json
+
+    parser = argparse.ArgumentParser(description="Expand partition tokens into YYYY-MM JSON.")
+    parser.add_argument("partitions", nargs="+")
+    args = parser.parse_args()
+    print(json.dumps(expand_year_months(args.partitions)))
+
+
+if __name__ == "__main__":
+    main()
