@@ -2,9 +2,12 @@ import argparse
 import os
 import random
 import time
+from collections import defaultdict
 from pathlib import Path
 
 import pyarrow.parquet as pq
+from huggingface_hub import CommitOperationAdd, HfApi
+from huggingface_hub.utils import get_session
 
 from partitions import CATEGORY_REPOS, VALID_SPEEDS
 
@@ -55,8 +58,19 @@ def destination_for_hive(owner: str, category: str, year: str, month: str, speed
     return repo_id, path_in_repo
 
 
+def _print_rate_limit(hf_token: str | None) -> None:
+    try:
+        headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else {}
+        resp = get_session().head("https://huggingface.co", headers=headers, timeout=10)
+        if rl := resp.headers.get("RateLimit"):
+            policy = resp.headers.get("RateLimit-Policy", "")
+            print(f"HF RateLimit: {rl}" + (f" (Policy: {policy})" if policy else ""))
+    except Exception:
+        pass
+
+
 def upload_hives(data_dir: str | Path = "data", owner: str = DEFAULT_OWNER, hf_token: str | None = None, api=None) -> int:
-    """Uploads local hives to public HF dataset repos, replacing matching remote paths."""
+    """Uploads local hives to public HF dataset repos (1 atomic commit per repo)."""
     if not Path(data_dir).is_dir():
         print(f"No Hive data directory at {data_dir}; nothing to upload.")
         return 0
@@ -66,37 +80,43 @@ def upload_hives(data_dir: str | Path = "data", owner: str = DEFAULT_OWNER, hf_t
         print(f"No Hive Parquet files found under {data_dir}; nothing to upload.")
         return 0
 
-    if api is None:
-        from huggingface_hub import HfApi
-
+    is_default_api = api is None
+    if is_default_api:
         api = HfApi(token=hf_token)
 
-    prepared_repos: set[str] = set()
+    ops_by_repo: dict[str, list[CommitOperationAdd]] = defaultdict(list)
     for path, category, year, month, speed in hives:
         repo_id, path_in_repo = destination_for_hive(owner, category, year, month, speed)
-        if repo_id not in prepared_repos:
-            api.create_repo(repo_id=repo_id, repo_type="dataset", private=False, exist_ok=True)
-            api.update_repo_settings(repo_id=repo_id, repo_type="dataset", private=False, token=hf_token)
-            prepared_repos.add(repo_id)
+        print(f"Staging {path} -> {repo_id}/{path_in_repo}")
+        ops_by_repo[repo_id].append(CommitOperationAdd(path_in_repo=path_in_repo, path_or_fileobj=str(path)))
 
-        print(f"Uploading {path} -> {repo_id}/{path_in_repo} (replaces any existing file at that path)")
+    for repo_id, operations in ops_by_repo.items():
+        api.create_repo(repo_id=repo_id, repo_type="dataset", private=False, exist_ok=True)
+        print(f"Committing {len(operations)} Hive file(s) -> {repo_id}")
         for attempt in range(1, MAX_UPLOAD_ATTEMPTS + 1):
             try:
-                api.upload_file(
-                    path_or_fileobj=str(path),
-                    path_in_repo=path_in_repo,
+                api.create_commit(
                     repo_id=repo_id,
                     repo_type="dataset",
+                    operations=operations,
+                    commit_message=f"Upload {len(operations)} hive shard(s)",
                     token=hf_token,
                 )
                 break
             except Exception as exc:
-                if attempt == MAX_UPLOAD_ATTEMPTS:
+                resp = getattr(exc, "response", None)
+                status = getattr(resp, "status_code", None)
+                rl_header = getattr(resp, "headers", {}).get("RateLimit") if resp is not None else None
+                if status in {401, 403} or attempt == MAX_UPLOAD_ATTEMPTS:
                     raise
-                cap = min(BASE_BACKOFF_SECONDS * (2 ** attempt), MAX_BACKOFF_SECONDS)
+                cap = min(BASE_BACKOFF_SECONDS * (2**attempt), MAX_BACKOFF_SECONDS)
                 wait_s = cap / 2 + random.uniform(0, cap / 2)
-                print(f"  Upload attempt {attempt}/{MAX_UPLOAD_ATTEMPTS} failed ({exc}); retrying in {wait_s:.1f}s...")
+                rl_note = f" [RateLimit: {rl_header}]" if rl_header else ""
+                print(f"  Commit to {repo_id} attempt {attempt}/{MAX_UPLOAD_ATTEMPTS} failed ({exc}){rl_note}; retrying in {wait_s:.1f}s...")
                 time.sleep(wait_s)
+
+    if is_default_api:
+        _print_rate_limit(hf_token)
 
     return len(hives)
 
@@ -113,4 +133,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

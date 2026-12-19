@@ -136,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 6
       matrix:
         month: ${{ fromJSON(needs.prepare-standard-matrix.outputs.months) }}
     steps:
@@ -240,7 +240,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 8
       matrix:
         variant: ${{ fromJSON(needs.prepare-matrix.outputs.variants) }}
     steps:
