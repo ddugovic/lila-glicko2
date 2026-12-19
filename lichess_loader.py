@@ -94,24 +94,26 @@ def _stream_single_month(
             row = parse_game_row(tags, start_date=start_date, end_date=end_date)
             if row is None:
                 continue
-            game_speed = row[5]
+
             matched: list[str] = []
-            if game_speed in wanted_speeds and filter_available_year_months(category, game_speed, [year_month]):
-                matched.append(game_speed)
-            if include_realtime and game_speed != "correspondence":
+            if row.speed in wanted_speeds and filter_available_year_months(category, row.speed, [year_month]):
+                matched.append(row.speed)
+            if include_realtime and row.speed != "correspondence":
                 matched.append("realtime")
             if not matched:
                 continue
-            game_id = parse_game_id(tags.get("Site"))
 
+            game_id = parse_game_id(tags.get("Site"))
             for spd in matched:
                 buf = buffers[spd]
                 buf[0].append(game_id)
-                for col_i in range(4):
-                    buf[col_i + 1].append(row[col_i])
-                buf[5].append(row[4])
-                buf[6].append(row[6])
-                buf[7].append(row[7])
+                buf[1].append(row.white)
+                buf[2].append(row.black)
+                buf[3].append(row.score)
+                buf[4].append(row.timestamp)
+                buf[5].append(row.time_control)
+                buf[6].append(row.white_title)
+                buf[7].append(row.black_title)
                 if len(buf[0]) >= batch_size:
                     flush_speed(spd)
 

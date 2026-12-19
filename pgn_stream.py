@@ -1,7 +1,8 @@
 import calendar
 import io
 import urllib.request
-from urllib.parse import urlsplit
+from typing import NamedTuple
+from urllib.parse import urlsplit, urlunsplit
 
 import zstandard as zstd
 
@@ -23,32 +24,72 @@ RESULT_SCORES: dict[str, float] = {
     "1/2-1/2": 0.5,
 }
 
+WANTED_KEYS: dict[bytes, str] = {
+    b"Event": "Event",
+    b"Site": "Site",
+    b"White": "White",
+    b"Black": "Black",
+    b"Result": "Result",
+    b"UTCDate": "UTCDate",
+    b"UTCTime": "UTCTime",
+    b"TimeControl": "TimeControl",
+    b"WhiteTitle": "WhiteTitle",
+    b"BlackTitle": "BlackTitle",
+}
+
+
+class GameRow(NamedTuple):
+    white: str
+    black: str
+    score: float
+    timestamp: int
+    time_control: str
+    speed: str
+    white_title: str
+    black_title: str
+
 
 def lichess_db_url(category: str, year_month: str) -> str:
     """Builds the official Lichess database URL for a category and YYYY-MM string."""
     db_cat = LICHESS_DB_CATEGORY[category]
-    host = ".".join(["database", "lichess", "org"])
-    return f"https://{host}/{db_cat}/lichess_db_{db_cat}_rated_{year_month}.pgn.zst"
+    netloc = ".".join(("database", "lichess", "org"))
+    path = f"/{db_cat}/lichess_db_{db_cat}_rated_{year_month}.pgn.zst"
+    return urlunsplit(("https", netloc, path, "", ""))
 
 
 def parse_game_id(site: str | None) -> str:
-    """Extracts a Lichess game ID from its PGN Site URL using fast prefix slicing."""
+    """Extracts a Lichess game ID from its PGN Site URL."""
     if not site:
         raise ValueError("Missing PGN Site tag; cannot determine Lichess game ID.")
 
-    if site.startswith("https://lichess.org"):
-        game_id = site[20:]
-    elif site.startswith("http://lichess.org"):
-        game_id = site[19:]
-    else:
-        parsed = urlsplit(site)
-        if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"lichess.org", "www.lichess.org"}:
-            raise ValueError(f"Invalid Lichess game Site URL: {site!r}")
-        game_id = parsed.path.strip("/")
+    parsed = urlsplit(site)
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"lichess.org", "www.lichess.org"}:
+        raise ValueError(f"Invalid Lichess game Site URL: {site!r}")
 
+    game_id = parsed.path.strip("/")
     if not game_id or "/" in game_id or not game_id.isalnum():
         raise ValueError(f"Invalid Lichess game ID in Site URL: {site!r}")
     return game_id
+
+
+def _iter_header_tags(byte_stream):
+    """Parses PGN header blocks from a byte stream and yields one tag dict per game."""
+    tags: dict[str, str] = {}
+
+    for raw_line in byte_stream:
+        if raw_line.startswith(b"["):
+            space_idx = raw_line.find(b" ")
+            if space_idx != -1 and (key := WANTED_KEYS.get(raw_line[1:space_idx])):
+                first_q = raw_line.find(b'"', space_idx + 1)
+                last_q = raw_line.rfind(b'"')
+                if first_q != -1 and last_q > first_q:
+                    tags[key] = raw_line[first_q + 1 : last_q].decode("utf-8", errors="replace")
+        elif tags:
+            yield tags
+            tags = {}
+
+    if tags:
+        yield tags
 
 
 def iter_pgn_headers(url: str, timeout: int = 60):
@@ -58,48 +99,7 @@ def iter_pgn_headers(url: str, timeout: int = 60):
         dctx = zstd.ZstdDecompressor()
         with dctx.stream_reader(resp, read_size=1 << 20) as zreader:
             byte_stream = io.BufferedReader(zreader, buffer_size=1 << 20)
-            tags: dict[str, str] = {}
-            in_headers = False
-
-            for raw_line in byte_stream:
-                if raw_line.startswith(b"["):
-                    in_headers = True
-                    b1 = raw_line[1]
-                    if b1 == 87:  # 'W'
-                        if raw_line.startswith(b'[White "'):
-                            tags["White"] = raw_line.rstrip(b"\r\n")[8:-1].decode("utf-8", errors="replace")
-                        elif raw_line.startswith(b'[WhiteTitle "'):
-                            tags["WhiteTitle"] = raw_line.rstrip(b"\r\n")[13:-1].decode("utf-8", errors="replace")
-                    elif b1 == 66:  # 'B'
-                        if raw_line.startswith(b'[Black "'):
-                            tags["Black"] = raw_line.rstrip(b"\r\n")[8:-1].decode("utf-8", errors="replace")
-                        elif raw_line.startswith(b'[BlackTitle "'):
-                            tags["BlackTitle"] = raw_line.rstrip(b"\r\n")[13:-1].decode("utf-8", errors="replace")
-                    elif b1 == 82:  # 'R'
-                        if raw_line.startswith(b'[Result "'):
-                            tags["Result"] = raw_line.rstrip(b"\r\n")[9:-1].decode("utf-8", errors="replace")
-                    elif b1 == 83:  # 'S'
-                        if raw_line.startswith(b'[Site "'):
-                            tags["Site"] = raw_line.rstrip(b"\r\n")[7:-1].decode("utf-8", errors="replace")
-                    elif b1 == 85:  # 'U'
-                        if raw_line.startswith(b'[UTCDate "'):
-                            tags["UTCDate"] = raw_line.rstrip(b"\r\n")[10:-1].decode("utf-8", errors="replace")
-                        elif raw_line.startswith(b'[UTCTime "'):
-                            tags["UTCTime"] = raw_line.rstrip(b"\r\n")[10:-1].decode("utf-8", errors="replace")
-                    elif b1 == 84:  # 'T'
-                        if raw_line.startswith(b'[TimeControl "'):
-                            tags["TimeControl"] = raw_line.rstrip(b"\r\n")[14:-1].decode("utf-8", errors="replace")
-                    elif b1 == 69:  # 'E'
-                        if raw_line.startswith(b'[Event "'):
-                            tags["Event"] = raw_line.rstrip(b"\r\n")[8:-1].decode("utf-8", errors="replace")
-                elif in_headers:
-                    if tags:
-                        yield tags
-                        tags = {}
-                    in_headers = False
-
-            if tags:
-                yield tags
+            yield from _iter_header_tags(byte_stream)
 
 
 def classify_speed(event: str, time_control: str) -> str | None:
@@ -129,15 +129,10 @@ def parse_utc_epoch(utc_date: str, utc_time: str) -> tuple[int, str] | None:
     if len(utc_date) != 10 or len(utc_time) != 8:
         return None
     try:
-        y = int(utc_date[0:4])
-        m = int(utc_date[5:7])
-        d = int(utc_date[8:10])
-        hh = int(utc_time[0:2])
-        mm = int(utc_time[3:5])
-        ss = int(utc_time[6:8])
-        ts = calendar.timegm((y, m, d, hh, mm, ss))
-        iso_date = f"{y:04d}-{m:02d}-{d:02d}"
-        return ts, iso_date
+        year, month, day = int(utc_date[:4]), int(utc_date[5:7]), int(utc_date[8:10])
+        hour, minute, second = int(utc_time[:2]), int(utc_time[3:5]), int(utc_time[6:8])
+        ts = calendar.timegm((year, month, day, hour, minute, second))
+        return ts, f"{year:04d}-{month:02d}-{day:02d}"
     except ValueError:
         return None
 
@@ -146,8 +141,8 @@ def parse_game_row(
     tags: dict[str, str],
     start_date: str | None = None,
     end_date: str | None = None,
-) -> tuple[str, str, float, int, str, str, str, str] | None:
-    """Validates and converts a rated PGN header dict into a typed row."""
+) -> GameRow | None:
+    """Validates and converts a rated PGN header dict into a typed GameRow."""
     score = RESULT_SCORES.get(tags.get("Result", ""))
     if score is None:
         return None
@@ -171,15 +166,15 @@ def parse_game_row(
     if speed is None:
         return None
 
-    return (
-        white,
-        black,
-        score,
-        timestamp,
-        time_control,
-        speed,
-        tags.get("WhiteTitle", ""),
-        tags.get("BlackTitle", ""),
+    return GameRow(
+        white=white,
+        black=black,
+        score=score,
+        timestamp=timestamp,
+        time_control=time_control,
+        speed=speed,
+        white_title=tags.get("WhiteTitle", ""),
+        black_title=tags.get("BlackTitle", ""),
     )
 
 
