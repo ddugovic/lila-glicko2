@@ -32,9 +32,10 @@ def lichess_db_url(category: str, year_month: str) -> str:
 
 
 def parse_game_id(site: str | None) -> str:
-    """Extracts a Lichess game ID from its PGN Site URL."""
+    """Extracts a Lichess game ID from its PGN Site URL using fast prefix slicing."""
     if not site:
         raise ValueError("Missing PGN Site tag; cannot determine Lichess game ID.")
+
     if site.startswith("https://lichess.org"):
         game_id = site[20:]
     elif site.startswith("http://lichess.org"):

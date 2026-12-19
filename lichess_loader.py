@@ -172,6 +172,7 @@ def prepare_datasets_from_lichess(
     if missing_by_cat_month:
         con = duckdb.connect()
         con.execute("SET memory_limit = '8GB';")
+        con.execute("SET threads = 2;")
         con.execute("SET temp_directory = '/tmp/duckdb_spill';")
         con.execute("SET preserve_insertion_order = false;")
 
