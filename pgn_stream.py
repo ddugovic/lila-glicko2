@@ -66,8 +66,12 @@ def parse_game_id(site: str | None) -> str:
     if parsed.scheme not in {"http", "https"} or parsed.hostname not in {"lichess.org", "www.lichess.org"}:
         raise ValueError(f"Invalid Lichess game Site URL: {site!r}")
 
-    game_id = parsed.path.strip("/")
-    if not game_id or "/" in game_id or not game_id.isalnum():
+    path = parsed.path.strip("/")
+    if path.startswith("game/"):
+        path = path.removeprefix("game/")
+    game_id = path.split("/", 1)[0]
+
+    if not game_id or not game_id.isalnum():
         raise ValueError(f"Invalid Lichess game ID in Site URL: {site!r}")
     return game_id
 
