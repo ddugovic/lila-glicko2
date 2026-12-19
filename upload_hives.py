@@ -1,5 +1,6 @@
 import argparse
 import os
+import random
 import time
 from pathlib import Path
 
@@ -8,10 +9,12 @@ import pyarrow.parquet as pq
 from partitions import CATEGORY_REPOS, VALID_SPEEDS
 
 DEFAULT_OWNER = "Toadofsky"
+MAX_UPLOAD_ATTEMPTS = 8
+MAX_BACKOFF_SECONDS = 300
 
 
-def discover_hives(data_dir: str | Path) -> list[tuple[Path, str, str, str, str]]:
-    """Finds Hive Parquet files and returns (path, category, year, month, speed)."""
+def discover_hives(data_dir: str | Path) -> list[tuple[Path, str, str, str, str, int]]:
+    """Finds Hive Parquet files and returns (path, category, year, month, speed, num_rows)."""
     root = Path(data_dir)
     if not root.is_dir():
         raise FileNotFoundError(f"Hive data directory does not exist: {root}")
@@ -21,7 +24,8 @@ def discover_hives(data_dir: str | Path) -> list[tuple[Path, str, str, str, str]
         if path.stat().st_size == 0:
             print(f"Skipping empty Hive file: {path}")
             continue
-        if pq.ParquetFile(path).metadata.num_rows == 0:
+        num_rows = pq.ParquetFile(path).metadata.num_rows
+        if num_rows == 0:
             print(f"Skipping Hive file with no rows: {path}")
             continue
 
@@ -39,7 +43,7 @@ def discover_hives(data_dir: str | Path) -> list[tuple[Path, str, str, str, str]
         if speed not in VALID_SPEEDS or (category == "standard" and speed == "realtime"):
             raise ValueError(f"Invalid speed partition in path: {path}")
 
-        hives.append((path, category, year, month, speed))
+        hives.append((path, category, year, month, speed, num_rows))
     return hives
 
 
@@ -49,6 +53,15 @@ def destination_for_hive(owner: str, category: str, year: str, month: str, speed
     repo_id = f"{owner}/{repo_name}"
     path_in_repo = f"data/year={year}/month={month}/speed={speed}/indexes.parquet"
     return repo_id, path_in_repo
+
+
+def _backoff_base_seconds(num_rows: int) -> int:
+    """Uses longer backoff for small shards that finish quickly in parallel bursts."""
+    if num_rows < 1_000_000:
+        return 10
+    if num_rows < 10_000_000:
+        return 5
+    return 2
 
 
 def upload_hives(data_dir: str | Path = "data", owner: str = DEFAULT_OWNER, hf_token: str | None = None, api=None) -> int:
@@ -68,15 +81,16 @@ def upload_hives(data_dir: str | Path = "data", owner: str = DEFAULT_OWNER, hf_t
         api = HfApi(token=hf_token)
 
     prepared_repos: set[str] = set()
-    for path, category, year, month, speed in hives:
+    for path, category, year, month, speed, num_rows in hives:
         repo_id, path_in_repo = destination_for_hive(owner, category, year, month, speed)
         if repo_id not in prepared_repos:
             api.create_repo(repo_id=repo_id, repo_type="dataset", private=False, exist_ok=True)
             api.update_repo_settings(repo_id=repo_id, repo_type="dataset", private=False, token=hf_token)
             prepared_repos.add(repo_id)
 
-        print(f"Uploading {path} -> {repo_id}/{path_in_repo} (replaces any existing file at that path)")
-        for attempt in range(1, 5):
+        base_wait = _backoff_base_seconds(num_rows)
+        print(f"Uploading {path} ({num_rows:,} rows) -> {repo_id}/{path_in_repo}")
+        for attempt in range(1, MAX_UPLOAD_ATTEMPTS + 1):
             try:
                 api.upload_file(
                     path_or_fileobj=str(path),
@@ -87,10 +101,10 @@ def upload_hives(data_dir: str | Path = "data", owner: str = DEFAULT_OWNER, hf_t
                 )
                 break
             except Exception as exc:
-                if attempt == 4:
+                if attempt == MAX_UPLOAD_ATTEMPTS:
                     raise
-                wait_s = 2**attempt
-                print(f"  Upload attempt {attempt} failed ({exc}); retrying in {wait_s}s...")
+                wait_s = min(base_wait * (2 ** attempt) + random.uniform(0, base_wait), MAX_BACKOFF_SECONDS)
+                print(f"  Upload attempt {attempt}/{MAX_UPLOAD_ATTEMPTS} failed ({exc}); retrying in {wait_s:.1f}s...")
                 time.sleep(wait_s)
 
     return len(hives)
@@ -108,3 +122,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
