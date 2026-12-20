@@ -1,11 +1,12 @@
 import calendar
 import io
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 from urllib.parse import urlsplit, urlunsplit
 
-import aiohttp
-import fsspec
+import urllib3
 import zstandard as zstd
+from urllib3.util.retry import Retry
 
 LICHESS_DB_CATEGORY: dict[str, str] = {
     "standard": "standard",
@@ -97,21 +98,89 @@ def _iter_header_tags(byte_stream):
         yield tags
 
 
-def iter_pgn_headers(url: str, timeout: int = 60):
-    """Streams a .pgn.zst URL via fsspec read-ahead and yields PGN header dicts."""
-    client_kwargs = {
-        "headers": {"User-Agent": "ddugovic/lila-glicko2"},
-        "timeout": aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=timeout),
-    }
-    with fsspec.open(
-        url,
-        mode="rb",
-        block_size=32 * 1024 * 1024,
-        cache_type="readahead",
-        client_kwargs=client_kwargs,
-    ) as resp:
+class _ParallelRangeReader(io.RawIOBase):
+    """Fetches a URL in parallel HTTP Range chunks and yields bytes sequentially."""
+
+    def __init__(
+        self,
+        url: str,
+        workers: int = 4,
+        chunk_size: int = 16 * 1024 * 1024,
+        timeout: int = 60,
+    ):
+        self.url = url
+        self.chunk_size = chunk_size
+        self.timeout = float(timeout)
+        retries = Retry(total=5, backoff_factor=0.5, status_forcelist=[429, 500, 502, 503, 504])
+        self.http = urllib3.PoolManager(
+            num_pools=1,
+            maxsize=workers,
+            retries=retries,
+            headers={"User-Agent": "ddugovic/lila-glicko2"},
+        )
+
+        # Probe total file size via a 1-byte Range GET (avoids HEAD Content-Length issues)
+        probe = self.http.request("GET", url, headers={"Range": "bytes=0-0"}, timeout=self.timeout)
+        if probe.status == 206 and "Content-Range" in probe.headers:
+            self.size = int(probe.headers["Content-Range"].rsplit("/", 1)[-1])
+        else:
+            self.size = int(probe.headers["Content-Length"])
+
+        self.total_chunks = (self.size + chunk_size - 1) // chunk_size
+        self.pool = ThreadPoolExecutor(max_workers=workers)
+        self.futures = {}
+        self.next_submit = 0
+        self.next_read = 0
+        self.buf = b""
+        self.pos = 0
+        self._fill_window(workers * 2)
+
+    def _fetch(self, idx: int) -> bytes:
+        start = idx * self.chunk_size
+        end = min(start + self.chunk_size - 1, self.size - 1)
+        resp = self.http.request(
+            "GET",
+            self.url,
+            headers={"Range": f"bytes={start}-{end}"},
+            timeout=self.timeout,
+        )
+        if resp.status not in (200, 206):
+            raise RuntimeError(f"HTTP {resp.status} fetching bytes {start}-{end}")
+        return resp.data
+
+    def _fill_window(self, limit: int) -> None:
+        while self.next_submit < self.total_chunks and len(self.futures) < limit:
+            idx = self.next_submit
+            self.futures[idx] = self.pool.submit(self._fetch, idx)
+            self.next_submit += 1
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, b) -> int:
+        if self.pos >= len(self.buf):
+            if self.next_read >= self.total_chunks:
+                return 0
+            self.buf = self.futures.pop(self.next_read).result()
+            self.pos = 0
+            self.next_read += 1
+            self._fill_window(self.pool._max_workers * 2)
+        n = min(len(b), len(self.buf) - self.pos)
+        b[:n] = self.buf[self.pos : self.pos + n]
+        self.pos += n
+        return n
+
+    def close(self) -> None:
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.http.clear()
+        super().close()
+
+
+def iter_pgn_headers(url: str, timeout: int = 60, workers: int = 4):
+    """Streams a .pgn.zst URL over parallel HTTP Range connections and yields PGN header dicts."""
+    with _ParallelRangeReader(url, workers=workers, timeout=timeout) as raw_stream:
         dctx = zstd.ZstdDecompressor()
-        with dctx.stream_reader(resp, read_size=1 << 20) as zreader:
+        with dctx.stream_reader(raw_stream, read_size=1 << 20) as zreader:
             byte_stream = io.BufferedReader(zreader, buffer_size=1 << 20)
             yield from _iter_header_tags(byte_stream)
 
