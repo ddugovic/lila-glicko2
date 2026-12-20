@@ -168,23 +168,22 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq aria2
 
       - name: Ingest ${{ matrix.task.category }} (${{ matrix.task.partition }})
+        timeout-minutes: 330
+        continue-on-error: true
         run: |
           set -euo pipefail
           CAT="${{ matrix.task.category }}"
           PART="${{ matrix.task.partition }}"
           SPEED="${{ github.event.inputs.speed }}"
 
+          CONNECTIONS=1
           SPEED_ARGS=()
           if [ "$CAT" = "standard" ]; then
+            CONNECTIONS=4
             if [ "$SPEED" = "default" ]; then SPEED="all"; fi
             SPEED_ARGS=(--speed "$SPEED")
           elif [ "$SPEED" != "default" ]; then
             SPEED_ARGS=(--speed "$SPEED")
-          fi
-
-          CONNECTIONS=1
-          if [ "$CAT" = "standard" ]; then
-            CONNECTIONS=8
           fi
 
           DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
