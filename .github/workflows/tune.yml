@@ -191,9 +191,9 @@ jobs:
           python3 partitions.py "$PART" --category "$CAT" --urls | while read -r YM URL; do
             TMP_ZST="/tmp/${CAT}_${YM}.pgn.zst"
             echo "Downloading $CAT $YM from $URL..."
-            aria2c -x 4 -s 4 -k 16M --file-allocation=none \
+            aria2c -c -x 4 -s 4 -k 16M --file-allocation=none \
               --max-tries=5 --retry-wait=10 \
-              --console-log-level=warn --summary-interval=30 \
+              --show-console-readout=false --console-log-level=warn --summary-interval=30 \
               -U "ddugovic/lila-glicko2" \
               -d /tmp -o "${CAT}_${YM}.pgn.zst" "$URL"
 
