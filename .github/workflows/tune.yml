@@ -165,9 +165,8 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.txt"
       - run: pip install -r requirements.txt
-      - name: Install aria2
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq aria2
-
+      - name: Install rclone
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone
       - name: Ingest ${{ matrix.task.category }} (${{ matrix.task.partition }})
         timeout-minutes: 330
         continue-on-error: true
@@ -177,12 +176,9 @@ jobs:
           PART="${{ matrix.task.partition }}"
           SPEED="${{ github.event.inputs.speed }}"
 
-          CONNECTIONS=1
-          PARALLEL_FILES=4
+          STREAMS=4
           SPEED_ARGS=()
           if [ "$CAT" = "standard" ]; then
-            CONNECTIONS=4
-            PARALLEL_FILES=1
             if [ "$SPEED" = "default" ]; then SPEED="all"; fi
             SPEED_ARGS=(--speed "$SPEED")
           elif [ "$SPEED" != "default" ]; then
@@ -190,20 +186,19 @@ jobs:
           fi
 
           DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
-          python3 partitions.py "$PART" --category "$CAT" --urls | \
-            awk -v cat="$CAT" '{print $2 "\n  out=" cat "_" $1 ".pgn.zst"}' | \
-            aria2c -c -i - -j "$PARALLEL_FILES" -x "$CONNECTIONS" -s "$CONNECTIONS" \
-              -k 16M --file-allocation=none --max-tries=5 --retry-wait=10 \
-              --show-console-readout=false --console-log-level=warn --summary-interval=300 \
-              -U "ddugovic/lila-glicko2" -d /tmp
 
-          for TMP_ZST in /tmp/"${CAT}"_*.pgn.zst; do
-            [ -e "$TMP_ZST" ] || continue
-            YM="${TMP_ZST#/tmp/${CAT}_}"
-            YM="${YM%.pgn.zst}"
-            echo "Decompressing and ingesting $CAT $YM..."
-            $DECOMP "$TMP_ZST" | python3 lichess_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$YM"
-            rm -f "$TMP_ZST"
+          python3 partitions.py "$PART" --category "$CAT" --urls | while read -r YM URL; do
+            echo "Streaming $CAT $YM (4 parallel streams)..."
+            rclone cat \
+              --user-agent "ddugovic/lila-glicko2" \
+              --multi-thread-streams="$STREAMS" \
+              --multi-thread-chunk-size=16M \
+              --buffer-size=64M \
+              --retries=5 \
+              --low-level-retries=10 \
+              ":http,url='${URL}':" \
+              | $DECOMP \
+              | python3 lichess_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$YM"
           done
       - name: Upload ${{ matrix.task.category }} (${{ matrix.task.partition }}) hives to Hugging Face
         env:
