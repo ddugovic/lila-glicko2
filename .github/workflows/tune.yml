@@ -112,11 +112,6 @@ jobs:
                 | python3 lichess_loader.py --category "$CAT" --partitions "$YM"
             done
           done
-      - name: Upload smoke-test hives to Hugging Face
-        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: python3 upload_hives.py
       - name: Run 2014-01 end-to-end test across all categories
         run: |
           python3 tune_color_adv.py --category all --partitions 2014-01 --source lichess
