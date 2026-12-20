@@ -183,6 +183,8 @@ jobs:
           DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
 
           python3 partitions.py "$PART" --category "$CAT" --urls | while read -r YM URL; do
+            BASE_URL="${URL%/*}"
+            FILE_NAME="${URL##*/}"
             echo "Streaming $CAT $YM (4 parallel streams)..."
             rclone cat \
               --user-agent "ddugovic/lila-glicko2" \
@@ -190,7 +192,7 @@ jobs:
               --buffer-size=64M \
               --retries=5 \
               --low-level-retries=10 \
-              ":http,url='${URL}':" \
+              ":http,url='${BASE_URL}':${FILE_NAME}" \
               | $DECOMP \
               | python3 lichess_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$YM"
           done
