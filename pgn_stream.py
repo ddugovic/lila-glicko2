@@ -170,6 +170,10 @@ def parse_game_row(
     if parsed_dt is None:
         return None
     timestamp, iso_date = parsed_dt
+    # Lichess DB outage on 2021-03-12 (OVH Strasbourg datacenter fire aftermath)
+    # produced corrupted game results; TODO: narrow to exact outage UTC window.
+    if iso_date == "2021-03-12":
+        return None
     if start_date and iso_date < start_date:
         return None
     if end_date and iso_date > end_date:
