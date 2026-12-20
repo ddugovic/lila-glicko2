@@ -155,13 +155,16 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Prepare ${{ matrix.month }} from Lichess
         run: |
+          set -euo pipefail
           SPEED="${{ github.event.inputs.speed }}"
           if [ "$SPEED" = "default" ]; then SPEED="all"; fi
-          python3 lichess_loader.py --category standard --speed "$SPEED" --partitions "${{ matrix.month }}"
-      - name: Upload ${{ matrix.month }} hives to Hugging Face
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: python3 upload_hives.py
+
+          URL="https://lichess.org{{ matrix.month }}.pgn.zst"
+          DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
+
+          curl -fsSL --retry 3 -A "ddugovic/lila-glicko2" "$URL" \
+            | $DECOMP \
+            | python3 fast_stdin_loader.py --category standard --speed "$SPEED" --partitions "${{ matrix.month }}" --stdin
 
   tune-standard:
     needs: [lint, ingest-standard]
