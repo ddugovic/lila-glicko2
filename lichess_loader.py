@@ -1,11 +1,8 @@
 import argparse
 import os
-import re
 import sys
 import time
 from collections import defaultdict
-from concurrent.futures import ProcessPoolExecutor
-from typing import BinaryIO, Iterator
 
 import duckdb
 import pyarrow as pa
@@ -18,7 +15,7 @@ from partitions import (
     make_label,
     resolve_targets,
 )
-from pgn_stream import WANTED_KEYS, GameRow, parse_game_id, parse_game_row
+from pgn_stream import GameRow, _iter_header_tags, parse_game_id, parse_game_row
 
 ARROW_FIELDS = pa.schema(
     [
@@ -33,75 +30,10 @@ ARROW_FIELDS = pa.schema(
     ]
 )
 
-_HEADER_BLOCK_RE = re.compile(rb'(?:\[[A-Za-z]+ "[^"]*"\]\r?\n)+')
-_TAG_RE = re.compile(rb'\[([A-Za-z]+) "([^"]*)"\]')
-
 
 def hive_parquet_path(category: str, year_month: str, speed: str, base_dir: str = "data") -> str:
     year, _, month = year_month.partition("-")
     return os.path.join(base_dir, category, f"year={year}", f"month={month.zfill(2)}", f"{speed}.parquet")
-
-
-def _iter_aligned_windows(stream: BinaryIO, chunk_size: int = 16 << 20) -> Iterator[bytes]:
-    """Reads uncompressed PGN bytes in ~16 MB chunks aligned on blank-line game boundaries."""
-    buf = b""
-    while chunk := stream.read(chunk_size):
-        buf += chunk
-        split_idx = buf.rfind(b"\n\n")
-        if split_idx != -1:
-            yield buf[: split_idx + 2]
-            buf = buf[split_idx + 2 :]
-    if buf:
-        yield buf
-
-
-def _yield_blocks(blob: bytes) -> Iterator[dict[str, str]]:
-    """Extracts PGN header dicts from a byte buffer using C-level regex, skipping move text."""
-    for block in _HEADER_BLOCK_RE.finditer(blob):
-        tags: dict[str, str] = {}
-        for match in _TAG_RE.finditer(block.group(0)):
-            if key := WANTED_KEYS.get(match.group(1)):
-                tags[key] = match.group(2).decode("utf-8", errors="replace")
-        if tags:
-            yield tags
-
-
-def _parse_window_worker(args: tuple[bytes, set[str], bool]) -> tuple[int, dict[str, list[list]]]:
-    """Worker process: extracts headers via C-regex and buckets valid rows by speed."""
-    window, valid_speeds, want_rt = args
-    all_speeds = valid_speeds | ({"realtime"} if want_rt else set())
-    local_cols: dict[str, list[list]] = {s: [[] for _ in range(8)] for s in all_speeds}
-    raw_count = 0
-
-    for tags in _yield_blocks(window):
-        raw_count += 1
-        row: GameRow | None = parse_game_row(tags)
-        if row is None:
-            continue
-
-        matched: list[str] = []
-        if row.speed in valid_speeds:
-            matched.append(row.speed)
-        if want_rt and row.speed != "correspondence":
-            matched.append("realtime")
-        if not matched:
-            continue
-
-        site = tags.get("Site", "")
-        gid = site[20:] if len(site) == 28 and site.startswith("https://lichess.org") else parse_game_id(site)
-
-        for spd in matched:
-            b = local_cols[spd]
-            b[0].append(gid)
-            b[1].append(row.white)
-            b[2].append(row.black)
-            b[3].append(row.score)
-            b[4].append(row.timestamp)
-            b[5].append(row.time_control)
-            b[6].append(row.white_title)
-            b[7].append(row.black_title)
-
-    return raw_count, local_cols
 
 
 def ingest_month(
@@ -131,45 +63,45 @@ def ingest_month(
         for col in cols:
             col.clear()
 
-    def merge_worker_batch(local_cols: dict[str, list[list]]) -> None:
-        for spd, w_cols in local_cols.items():
-            if not w_cols[0]:
-                continue
-            dst = cols_by_spd[spd]
-            for i in range(8):
-                dst[i].extend(w_cols[i])
-            if len(dst[0]) >= batch_size:
-                flush(spd)
-
     count = 0
-    next_log = 10_000_000
-    workers = max(1, os.cpu_count() or 2)
-    max_in_flight = workers * 2
+    next_log = 1_000_000
 
-    def maybe_log(queue_len: int) -> None:
-        nonlocal next_log
+    print(f"  [start] Streaming {category} {year_month} via stdin ({', '.join(sorted(speeds))})...")
+    for tags in _iter_header_tags(sys.stdin.buffer):
+        count += 1
         if count >= next_log:
             elapsed = time.perf_counter() - t0
             rate = count / elapsed if elapsed > 0 else 0
-            print(f"    [{category} {year_month}] {count:,} games in {elapsed:.1f}s ({rate:,.0f} games/s, queue={queue_len}/{max_in_flight})...")
-            next_log += 10_000_000
+            print(f"    [{category} {year_month}] {count:,} games in {elapsed:.1f}s ({rate:,.0f} games/s)...")
+            next_log += 1_000_000
 
-    print(f"  [start] Streaming {category} {year_month} via stdin across {workers} workers ({', '.join(sorted(speeds))})...")
-    with ProcessPoolExecutor(max_workers=workers) as pool:
-        futures = []
-        for window in _iter_aligned_windows(sys.stdin.buffer):
-            futures.append(pool.submit(_parse_window_worker, (window, valid_speeds, want_rt)))
-            if len(futures) >= max_in_flight:
-                raw_n, local_cols = futures.pop(0).result()
-                count += raw_n
-                merge_worker_batch(local_cols)
-                maybe_log(len(futures))
+        row: GameRow | None = parse_game_row(tags)
+        if row is None:
+            continue
 
-        for fut in futures:
-            raw_n, local_cols = fut.result()
-            count += raw_n
-            merge_worker_batch(local_cols)
-            maybe_log(len(futures))
+        matched: list[str] = []
+        if row.speed in valid_speeds:
+            matched.append(row.speed)
+        if want_rt and row.speed != "correspondence":
+            matched.append("realtime")
+        if not matched:
+            continue
+
+        site = tags.get("Site", "")
+        gid = site[20:] if len(site) == 28 and site.startswith("https://lichess.org") else parse_game_id(site)
+
+        for spd in matched:
+            b = cols_by_spd[spd]
+            b[0].append(gid)
+            b[1].append(row.white)
+            b[2].append(row.black)
+            b[3].append(row.score)
+            b[4].append(row.timestamp)
+            b[5].append(row.time_control)
+            b[6].append(row.white_title)
+            b[7].append(row.black_title)
+            if len(b[0]) >= batch_size:
+                flush(spd)
 
     for spd in list(cols_by_spd):
         flush(spd)
