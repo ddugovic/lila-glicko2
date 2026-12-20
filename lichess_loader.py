@@ -64,7 +64,7 @@ def ingest_month(
             col.clear()
 
     count = 0
-    next_log = 1_000_000
+    next_log = 250_000
 
     print(f"  [start] Streaming {category} {year_month} via stdin ({', '.join(sorted(speeds))})...")
     for tags in _iter_header_tags(sys.stdin.buffer):
@@ -73,7 +73,7 @@ def ingest_month(
             elapsed = time.perf_counter() - t0
             rate = count / elapsed if elapsed > 0 else 0
             print(f"    [{category} {year_month}] {count:,} games in {elapsed:.1f}s ({rate:,.0f} games/s)...")
-            next_log += 1_000_000
+            next_log += 250_000
 
         row: GameRow | None = parse_game_row(tags)
         if row is None:
