@@ -115,139 +115,133 @@ jobs:
           python3 batch_sweep.py --category all --partitions 2013 --source lichess --compare-zero-adv
           python3 summarize_results.py
 
-  prepare-standard-matrix:
+  prepare-matrices:
     needs: lint
-    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.source == 'lichess' && (github.event.inputs.category == 'all' || github.event.inputs.category == 'standard') }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-slim
     outputs:
-      months: ${{ steps.expand.outputs.months }}
+      ingest_tasks: ${{ steps.build.outputs.ingest_tasks }}
+      tune_categories: ${{ steps.build.outputs.tune_categories }}
+      has_ingest: ${{ steps.build.outputs.has_ingest }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
-      - id: expand
+      - id: build
         env:
+          RAW_CAT: ${{ github.event.inputs.category }}
           RAW_PARTITIONS: ${{ github.event.inputs.partitions }}
+          RAW_SOURCE: ${{ github.event.inputs.source }}
         run: |
-          MONTHS=$(python3 partitions.py $RAW_PARTITIONS)
-          echo "months=$MONTHS" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json, os, subprocess
 
-  ingest-standard:
-    needs: prepare-standard-matrix
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 6
-      matrix:
-        month: ${{ fromJSON(needs.prepare-standard-matrix.outputs.months) }}
-    steps:
-      - name: Free up disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: "requirements.txt"
-      - run: pip install -r requirements.txt
-      - name: Prepare ${{ matrix.month }} from Lichess
-        run: |
-          set -euo pipefail
-          SPEED="${{ github.event.inputs.speed }}"
-          if [ "$SPEED" = "default" ]; then SPEED="all"; fi
+          ALL_VARIANTS = [
+              "antichess", "atomic", "chess960", "crazyhouse",
+              "horde", "king-of-the-hill", "racing-kings", "three-check",
+          ]
+          FIRST_YEAR = {
+              "standard": "2013", "chess960": "2013",
+              "antichess": "2014", "horde": "2014", "king-of-the-hill": "2014", "three-check": "2014",
+              "atomic": "2015",
+              "crazyhouse": "2016", "racing-kings": "2016",
+          }
 
-          URL="https://lichess.org{{ matrix.month }}.pgn.zst"
-          DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
+          raw_cat = os.environ["RAW_CAT"]
+          raw_parts = os.environ["RAW_PARTITIONS"].split()
+          source = os.environ["RAW_SOURCE"]
 
-          curl -fsSL --retry 3 -A "ddugovic/lila-glicko2" "$URL" \
-            | $DECOMP \
-            | python3 fast_stdin_loader.py --category standard --speed "$SPEED" --partitions "${{ matrix.month }}" --stdin
+          if raw_cat == "all":
+              cats = ["standard"] + ALL_VARIANTS
+          elif raw_cat == "variants":
+              cats = ALL_VARIANTS
+          else:
+              cats = [raw_cat]
 
-  tune-standard:
-    needs: [lint, ingest-standard]
-    if: >-
-      ${{ !cancelled()
-      && needs.lint.result == 'success'
-      && (needs.ingest-standard.result == 'success' || needs.ingest_standard.result == 'skipped')
-      && github.event_name == 'workflow_dispatch'
-      && (github.event.inputs.category == 'all' || github.event.inputs.category == 'standard') }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Free up disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.11"
-          cache: "pip"
-          cache-dependency-path: "requirements.txt"
-      - run: pip install -r requirements.txt
-      - name: Cache Numba compiled kernels
-        uses: actions/cache@v6
-        with:
-          path: "**/__pycache__"
-          key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
-      - name: Run Glicko-2 tuning for standard
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          SPEED="${{ github.event.inputs.speed }}"
-          if [ "$SPEED" = "default" ]; then SPEED="all"; fi
-          BASE_ARGS=(--category standard --speed "$SPEED" --partitions ${{ github.event.inputs.partitions }} --source hf)
-          if [ -n "${{ github.event.inputs.warmup_days }}" ]; then
-            BASE_ARGS+=(--warmup-days "${{ github.event.inputs.warmup_days }}")
-          fi
+          months = json.loads(subprocess.check_output(["python3", "partitions.py", *raw_parts], text=True))
+          years = sorted({m[:4] for m in months})
 
-          python3 tune_color_adv.py "${BASE_ARGS[@]}"
-          python3 cohort_mix_report.py "${BASE_ARGS[@]}"
+          ingest_tasks = []
+          if source == "lichess":
+              for cat in cats:
+                  if cat == "standard":
+                      for m in months:
+                          ingest_tasks.append({"category": cat, "partition": m, "mode": "stdin"})
+                  else:
+                      for y in years:
+                          if y >= FIRST_YEAR[cat]:
+                              ingest_tasks.append({"category": cat, "partition": y, "mode": "batch"})
 
-          SWEEP_ARGS=("${BASE_ARGS[@]}")
-          if [ "${{ github.event.inputs.min_idle_days }}" != "0" ]; then
-            SWEEP_ARGS+=(--min-idle-days "${{ github.event.inputs.min_idle_days }}")
-          fi
-          if [ "${{ github.event.inputs.compare_zero_adv }}" != "false" ]; then
-            SWEEP_ARGS+=(--compare-zero-adv)
-          fi
-          python3 batch_sweep.py "${SWEEP_ARGS[@]}"
-      - name: Upload sweep CSV artifacts
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: sweep-standard
-          path: |
-            *_sweep.csv
-            color_adv_derived.json
-          if-no-files-found: ignore
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"tune_categories={json.dumps(cats)}\n")
+              fh.write(f"ingest_tasks={json.dumps(ingest_tasks)}\n")
+              fh.write(f"has_ingest={'true' if ingest_tasks else 'false'}\n")
+          PY
 
-  prepare-matrix:
-    needs: lint
-    if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.category != 'standard' }}
-    runs-on: ubuntu-slim
-    outputs:
-      variants: ${{ steps.set-matrix.outputs.variants }}
-    steps:
-      - id: set-matrix
-        run: |
-          CAT="${{ github.event.inputs.category }}"
-          if [ "$CAT" = "all" ] || [ "$CAT" = "variants" ]; then
-            echo 'variants=["antichess","atomic","chess960","crazyhouse","horde","king-of-the-hill","racing-kings","three-check"]' >> "$GITHUB_OUTPUT"
-          else
-            echo "variants=[\"$CAT\"]" >> "$GITHUB_OUTPUT"
-          fi
-
-  tune-variant:
-    needs: prepare-matrix
+  ingest:
+    needs: prepare-matrices
+    if: ${{ needs.prepare-matrices.outputs.has_ingest == 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       max-parallel: 8
       matrix:
-        variant: ${{ fromJSON(needs.prepare-matrix.outputs.variants) }}
+        task: ${{ fromJSON(needs.prepare-matrices.outputs.ingest_tasks) }}
+    steps:
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+      - run: pip install -r requirements.txt
+      - name: Ingest ${{ matrix.task.category }} (${{ matrix.task.partition }})
+        run: |
+          set -euo pipefail
+          CAT="${{ matrix.task.category }}"
+          PART="${{ matrix.task.partition }}"
+          SPEED="${{ github.event.inputs.speed }}"
+
+          SPEED_ARGS=()
+          if [ "$CAT" = "standard" ]; then
+            if [ "$SPEED" = "default" ]; then SPEED="all"; fi
+            SPEED_ARGS=(--speed "$SPEED")
+          elif [ "$SPEED" != "default" ]; then
+            SPEED_ARGS=(--speed "$SPEED")
+          fi
+
+          if [ "${{ matrix.task.mode }}" = "stdin" ]; then
+            URL="https://lichess.org{PART}.pgn.zst"
+            DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
+            curl -fsSL --retry 3 -A "ddugovic/lila-glicko2" "$URL" \
+              | $DECOMP \
+              | python3 fast_stdin_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$PART" --stdin
+          else
+            python3 fast_stdin_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$PART"
+          fi
+      - name: Upload ${{ matrix.task.category }} (${{ matrix.task.partition }}) hives to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 upload_hives.py
+
+  tune:
+    needs: [lint, prepare-matrices, ingest]
+    if: >-
+      ${{ !cancelled()
+      && needs.lint.result == 'success'
+      && (needs.ingest.result == 'success' || needs.ingest.result == 'skipped')
+      && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 9
+      matrix:
+        category: ${{ fromJSON(needs.prepare-matrices.outputs.tune_categories) }}
     steps:
       - name: Free up disk space
         run: |
@@ -265,27 +259,21 @@ jobs:
         with:
           path: "**/__pycache__"
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
-      - name: Prepare datasets from Lichess
-        if: ${{ github.event.inputs.source == 'lichess' }}
-        run: |
-          BASE_ARGS=(--category "${{ matrix.variant }}" --partitions ${{ github.event.inputs.partitions }})
-          if [ "${{ github.event.inputs.speed }}" != "default" ]; then
-            BASE_ARGS+=(--speed "${{ github.event.inputs.speed }}")
-          fi
-          python3 lichess_loader.py "${BASE_ARGS[@]}"
-      - name: Upload prepared hives to Hugging Face
-        if: ${{ github.event.inputs.source == 'lichess' }}
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: python3 upload_hives.py
-      - name: Run Glicko-2 tuning for ${{ matrix.variant }}
+      - name: Run Glicko-2 tuning for ${{ matrix.category }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          BASE_ARGS=(--category "${{ matrix.variant }}" --partitions ${{ github.event.inputs.partitions }} --source "${{ github.event.inputs.source }}")
-          if [ "${{ github.event.inputs.speed }}" != "default" ]; then
-            BASE_ARGS+=(--speed "${{ github.event.inputs.speed }}")
+          CAT="${{ matrix.category }}"
+          SPEED="${{ github.event.inputs.speed }}"
+          BASE_ARGS=(--category "$CAT" --partitions ${{ github.event.inputs.partitions }} --source hf)
+
+          if [ "$CAT" = "standard" ]; then
+            if [ "$SPEED" = "default" ]; then SPEED="all"; fi
+            BASE_ARGS+=(--speed "$SPEED")
+          elif [ "$SPEED" != "default" ]; then
+            BASE_ARGS+=(--speed "$SPEED")
           fi
+
           if [ -n "${{ github.event.inputs.warmup_days }}" ]; then
             BASE_ARGS+=(--warmup-days "${{ github.event.inputs.warmup_days }}")
           fi
@@ -305,14 +293,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: sweep-${{ matrix.variant }}
+          name: sweep-${{ matrix.category }}
           path: |
             *_sweep.csv
             color_adv_derived.json
           if-no-files-found: ignore
 
   summarize:
-    needs: [tune-standard, tune-variant]
+    needs: [tune]
     if: ${{ github.event_name == 'workflow_dispatch' && always() }}
     runs-on: ubuntu-slim
     steps:
