@@ -163,7 +163,7 @@ def parse_game_row(
 
     white = tags.get("White")
     black = tags.get("Black")
-    if not white or white == "?" or not black or black == "?":
+    if not white or white == "?" or not black or black == "?" or white == black:
         return None
 
     parsed_dt = parse_utc_epoch(tags.get("UTCDate", ""), tags.get("UTCTime", ""))
