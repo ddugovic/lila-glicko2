@@ -101,12 +101,12 @@ jobs:
           key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
       - name: Run unit tests
         run: python3 -m unittest discover -s tests
-      - name: Prepare 2013 datasets from Lichess
+      - name: Prepare 2014-01 datasets from Lichess
         run: |
           set -euo pipefail
           DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
           for CAT in standard antichess atomic chess960 crazyhouse horde king-of-the-hill racing-kings three-check; do
-            python3 partitions.py 2013 --category "$CAT" --urls | while read -r YM URL; do
+            python3 partitions.py 2014-01 --category "$CAT" --urls | while read -r YM URL; do
               curl -fsSL --retry 3 -A "ddugovic/lila-glicko2" "$URL" \
                 | $DECOMP \
                 | python3 lichess_loader.py --category "$CAT" --partitions "$YM"
@@ -117,11 +117,11 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python3 upload_hives.py
-      - name: Run 2013 end-to-end test across all categories
+      - name: Run 2014-01 end-to-end test across all categories
         run: |
-          python3 tune_color_adv.py --category all --partitions 2013 --source lichess
-          python3 cohort_mix_report.py --category all --partitions 2013 --source lichess
-          python3 batch_sweep.py --category all --partitions 2013 --source lichess --compare-zero-adv
+          python3 tune_color_adv.py --category all --partitions 2014-01 --source lichess
+          python3 cohort_mix_report.py --category all --partitions 2014-01 --source lichess
+          python3 batch_sweep.py --category all --partitions 2014-01 --source lichess --compare-zero-adv
           python3 summarize_results.py
 
   prepare-matrices:
