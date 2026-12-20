@@ -1,9 +1,10 @@
 import calendar
 import io
-import urllib.request
 from typing import NamedTuple
 from urllib.parse import urlsplit, urlunsplit
 
+import aiohttp
+import fsspec
 import zstandard as zstd
 
 LICHESS_DB_CATEGORY: dict[str, str] = {
@@ -97,9 +98,18 @@ def _iter_header_tags(byte_stream):
 
 
 def iter_pgn_headers(url: str, timeout: int = 60):
-    """Streams a .pgn.zst URL and yields one dict of PGN header tags per game."""
-    req = urllib.request.Request(url, headers={"User-Agent": "ddugovic/lila-glicko2"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    """Streams a .pgn.zst URL via fsspec read-ahead and yields PGN header dicts."""
+    client_kwargs = {
+        "headers": {"User-Agent": "ddugovic/lila-glicko2"},
+        "timeout": aiohttp.ClientTimeout(total=None, sock_connect=30, sock_read=timeout),
+    }
+    with fsspec.open(
+        url,
+        mode="rb",
+        block_size=32 * 1024 * 1024,
+        cache_type="readahead",
+        client_kwargs=client_kwargs,
+    ) as resp:
         dctx = zstd.ZstdDecompressor()
         with dctx.stream_reader(resp, read_size=1 << 20) as zreader:
             byte_stream = io.BufferedReader(zreader, buffer_size=1 << 20)

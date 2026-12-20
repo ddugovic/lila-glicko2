@@ -102,16 +102,7 @@ jobs:
       - name: Run unit tests
         run: python3 -m unittest discover -s tests
       - name: Prepare 2014-01 datasets from Lichess
-        run: |
-          set -euo pipefail
-          DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
-          for CAT in standard antichess atomic chess960 crazyhouse horde king-of-the-hill racing-kings three-check; do
-            python3 partitions.py 2014-01 --category "$CAT" --urls | while read -r YM URL; do
-              curl -fsSL --retry 3 -A "ddugovic/lila-glicko2" "$URL" \
-                | $DECOMP \
-                | python3 lichess_loader.py --category "$CAT" --partitions "$YM"
-            done
-          done
+        run: python3 lichess_loader.py --category all --partitions 2014-01
       - name: Run 2014-01 end-to-end test across all categories
         run: |
           python3 tune_color_adv.py --category all --partitions 2014-01 --source lichess
@@ -160,18 +151,14 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.txt"
       - run: pip install -r requirements.txt
-      - name: Install rclone
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone
       - name: Ingest ${{ matrix.task.category }} (${{ matrix.task.partition }})
         timeout-minutes: 330
-        continue-on-error: true
         run: |
           set -euo pipefail
           CAT="${{ matrix.task.category }}"
           PART="${{ matrix.task.partition }}"
           SPEED="${{ github.event.inputs.speed }}"
 
-          STREAMS=4
           SPEED_ARGS=()
           if [ "$CAT" = "standard" ]; then
             if [ "$SPEED" = "default" ]; then SPEED="all"; fi
@@ -180,22 +167,7 @@ jobs:
             SPEED_ARGS=(--speed "$SPEED")
           fi
 
-          DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
-
-          python3 partitions.py "$PART" --category "$CAT" --urls | while read -r YM URL; do
-            BASE_URL="${URL%/*}"
-            FILE_NAME="${URL##*/}"
-            echo "Streaming $CAT $YM (4 parallel streams)..."
-            rclone cat \
-              --user-agent "ddugovic/lila-glicko2" \
-              --multi-thread-streams=4 \
-              --buffer-size=64M \
-              --retries=5 \
-              --low-level-retries=10 \
-              ":http,url='${BASE_URL}':${FILE_NAME}" \
-              | $DECOMP \
-              | python3 lichess_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$YM"
-          done
+          python3 lichess_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$PART"
       - name: Upload ${{ matrix.task.category }} (${{ matrix.task.partition }}) hives to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pyarrow.parquet as pq
 
 from lichess_loader import ARROW_FIELDS, hive_parquet_path, ingest_month
-from pgn_stream import WANTED_KEYS, parse_game_id
+from pgn_stream import WANTED_KEYS, _iter_header_tags, parse_game_id
 
 BASE_URL = "https://lichess.org"
 SAMPLE_PGN = (
@@ -35,12 +35,11 @@ class HiveGameIdTests(unittest.TestCase):
         self.assertNotIn("white_elo", ARROW_FIELDS.names)
         self.assertNotIn("black_elo", ARROW_FIELDS.names)
 
-    def test_hive_parquet_stdin_contains_game_id(self):
+    def test_hive_parquet_stream_contains_game_id(self):
         expected_cols = ["game_id", "white", "black", "score", "timestamp", "time_control", "white_title", "black_title"]
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            fake_stdin = io.TextIOWrapper(io.BytesIO(SAMPLE_PGN))
-            with patch("sys.stdin", fake_stdin):
+            with patch("lichess_loader.iter_pgn_headers", side_effect=lambda _url: _iter_header_tags(io.BytesIO(SAMPLE_PGN))):
                 ingest_month("standard", "2017-04", {"blitz"}, batch_size=10, base_dir=temp_dir)
 
             out_path = hive_parquet_path("standard", "2017-04", "blitz", base_dir=temp_dir)

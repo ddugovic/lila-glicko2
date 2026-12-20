@@ -1,6 +1,5 @@
 import argparse
 import os
-import sys
 import time
 from collections import defaultdict
 
@@ -15,7 +14,7 @@ from partitions import (
     make_label,
     resolve_targets,
 )
-from pgn_stream import GameRow, _iter_header_tags, parse_game_id, parse_game_row
+from pgn_stream import GameRow, iter_pgn_headers, lichess_db_url, parse_game_id, parse_game_row
 
 ARROW_FIELDS = pa.schema(
     [
@@ -43,8 +42,9 @@ def ingest_month(
     batch_size: int = 500_000,
     base_dir: str = "data",
 ) -> None:
-    """Reads an uncompressed PGN stream from stdin and writes sorted Hive Parquet files."""
+    """Streams a monthly Lichess PGN archive via fsspec and writes sorted Hive Parquet files."""
     t0 = time.perf_counter()
+    url = lichess_db_url(category, year_month)
     valid_speeds = {s for s in speeds if s != "realtime" and filter_available_year_months(category, s, [year_month])}
     want_rt = "realtime" in speeds
     cols_by_spd: dict[str, list[list]] = {s: [[] for _ in range(8)] for s in speeds}
@@ -66,8 +66,8 @@ def ingest_month(
     count = 0
     next_log = 250_000
 
-    print(f"  [start] Streaming {category} {year_month} via stdin ({', '.join(sorted(speeds))})...")
-    for tags in _iter_header_tags(sys.stdin.buffer):
+    print(f"  [start] Streaming {category} {year_month} from {url} ({', '.join(sorted(speeds))})...")
+    for tags in iter_pgn_headers(url):
         count += 1
         if count >= next_log:
             elapsed = time.perf_counter() - t0
@@ -175,14 +175,14 @@ def prepare_datasets_from_lichess(
 
     if missing:
         raise FileNotFoundError(
-            f"Missing {len(missing)} Hive Parquet shard(s) (e.g. {missing[0]}). Ingest them first via: curl -fsSL <url> | pzstd -dc | python3 lichess_loader.py ..."
+            f"Missing {len(missing)} Hive Parquet shard(s) (e.g. {missing[0]}). Ingest them first via: python3 lichess_loader.py --category ... --partitions ..."
         )
 
     return ready
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Ingest uncompressed Lichess PGN from stdin into Hive Parquet.")
+    parser = argparse.ArgumentParser(description="Ingest Lichess PGN streams into Hive Parquet.")
     parser.add_argument("--category", nargs="+", default=["all"])
     parser.add_argument("--speed", nargs="+", default=None)
     parser.add_argument("--partitions", nargs="+", default=["2013"])
@@ -211,9 +211,6 @@ def main() -> None:
                     os.remove(out_path)
             if args.refresh or not os.path.exists(out_path):
                 grouped[(cat, ym)].add(speed)
-
-    if len(grouped) > 1:
-        raise ValueError(f"Stdin ingestion expects a single (category, year_month) per invocation, got {len(grouped)}: {sorted(grouped.keys())}")
 
     for (cat, ym), needed_speeds in grouped.items():
         ingest_month(cat, ym, needed_speeds)

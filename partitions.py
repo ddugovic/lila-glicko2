@@ -199,19 +199,7 @@ def main() -> None:
     parser.add_argument("partitions", nargs="+")
     parser.add_argument("--category", type=str, default=None)
     parser.add_argument("--source", type=str, default="hf")
-    parser.add_argument("--urls", action="store_true", help="Print 'YYYY-MM URL' lines for available months.")
     args = parser.parse_args()
-
-    if args.urls:
-        from pgn_stream import lichess_db_url
-
-        if not args.category:
-            parser.error("--urls requires --category")
-        earliest = FIRST_AVAILABLE_MONTH.get(args.category, "2013-01")
-        for ym in expand_year_months(args.partitions):
-            if ym >= earliest:
-                print(ym, lichess_db_url(args.category, ym))
-        return
 
     if args.category is not None:
         if args.category == "all":
