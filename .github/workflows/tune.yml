@@ -169,6 +169,9 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.txt"
       - run: pip install -r requirements.txt
+      - name: Install aria2
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq aria2
+
       - name: Ingest ${{ matrix.task.category }} (${{ matrix.task.partition }})
         run: |
           set -euo pipefail
@@ -186,10 +189,17 @@ jobs:
 
           DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
           python3 partitions.py "$PART" --category "$CAT" --urls | while read -r YM URL; do
-            echo "Streaming $CAT $YM from $URL..."
-            curl -fsSL --retry 3 -A "ddugovic/lila-glicko2" "$URL" \
-              | $DECOMP \
-              | python3 lichess_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$YM"
+            TMP_ZST="/tmp/${CAT}_${YM}.pgn.zst"
+            echo "Downloading $CAT $YM from $URL..."
+            aria2c -x 4 -s 4 -k 16M --file-allocation=none \
+              --max-tries=5 --retry-wait=10 \
+              --console-log-level=warn --summary-interval=30 \
+              -U "ddugovic/lila-glicko2" \
+              -d /tmp -o "${CAT}_${YM}.pgn.zst" "$URL"
+
+            echo "Decompressing and ingesting $CAT $YM..."
+            $DECOMP "$TMP_ZST" | python3 lichess_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$YM"
+            rm -f "$TMP_ZST"
           done
       - name: Upload ${{ matrix.task.category }} (${{ matrix.task.partition }}) hives to Hugging Face
         env:
