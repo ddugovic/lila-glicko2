@@ -154,7 +154,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 20
       matrix:
         task: ${{ fromJSON(needs.prepare-matrices.outputs.ingest_tasks) }}
     steps:
