@@ -105,7 +105,7 @@ class _ParallelRangeReader(io.RawIOBase):
         self,
         url: str,
         workers: int = 4,
-        chunk_size: int = 16 * 1024 * 1024,
+        chunk_size: int = 64 * 1024 * 1024,
         timeout: int = 60,
     ):
         self.url = url
