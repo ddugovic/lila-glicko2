@@ -178,9 +178,11 @@ jobs:
           SPEED="${{ github.event.inputs.speed }}"
 
           CONNECTIONS=1
+          PARALLEL_FILES=4
           SPEED_ARGS=()
           if [ "$CAT" = "standard" ]; then
             CONNECTIONS=4
+            PARALLEL_FILES=1
             if [ "$SPEED" = "default" ]; then SPEED="all"; fi
             SPEED_ARGS=(--speed "$SPEED")
           elif [ "$SPEED" != "default" ]; then
@@ -188,15 +190,17 @@ jobs:
           fi
 
           DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
-          python3 partitions.py "$PART" --category "$CAT" --urls | while read -r YM URL; do
-            TMP_ZST="/tmp/${CAT}_${YM}.pgn.zst"
-            echo "Downloading $CAT $YM from $URL..."
-            aria2c -c -x "$CONNECTIONS" -s "$CONNECTIONS" -k 16M --file-allocation=none \
-              --max-tries=5 --retry-wait=10 \
+          python3 partitions.py "$PART" --category "$CAT" --urls | \
+            awk -v cat="$CAT" '{print $2 "\n  out=" cat "_" $1 ".pgn.zst"}' | \
+            aria2c -c -i - -j "$PARALLEL_FILES" -x "$CONNECTIONS" -s "$CONNECTIONS" \
+              -k 16M --file-allocation=none --max-tries=5 --retry-wait=10 \
               --show-console-readout=false --console-log-level=warn --summary-interval=300 \
-              -U "ddugovic/lila-glicko2" \
-              -d /tmp -o "${CAT}_${YM}.pgn.zst" "$URL"
+              -U "ddugovic/lila-glicko2" -d /tmp
 
+          for TMP_ZST in /tmp/"${CAT}"_*.pgn.zst; do
+            [ -e "$TMP_ZST" ] || continue
+            YM="${TMP_ZST#/tmp/${CAT}_}"
+            YM="${YM%.pgn.zst}"
             echo "Decompressing and ingesting $CAT $YM..."
             $DECOMP "$TMP_ZST" | python3 lichess_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$YM"
             rm -f "$TMP_ZST"
