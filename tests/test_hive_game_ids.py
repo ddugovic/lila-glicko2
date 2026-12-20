@@ -35,34 +35,13 @@ class HiveGameIdTests(unittest.TestCase):
         self.assertNotIn("white_elo", ARROW_FIELDS.names)
         self.assertNotIn("black_elo", ARROW_FIELDS.names)
 
-    def test_hive_parquet_http_and_stdin_contain_game_id(self):
-        tags = {
-            "Site": f"{BASE_URL}/PpwPOZMq",
-            "Event": "Rated Bullet",
-            "White": "Abbot",
-            "Black": "Costello",
-            "Result": "0-1",
-            "UTCDate": "2017.04.01",
-            "UTCTime": "11:32:01",
-            "TimeControl": "300+0",
-            "WhiteTitle": "FM",
-            "BlackTitle": "",
-        }
+    def test_hive_parquet_stdin_contains_game_id(self):
         expected_cols = ["game_id", "white", "black", "score", "timestamp", "time_control", "white_title", "black_title"]
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            with patch("lichess_loader.iter_pgn_headers", return_value=iter([tags])):
-                ingest_month("standard", "2017-04", {"blitz"}, use_stdin=False, batch_sz=10, root=temp_dir)
-
-            out_path = hive_parquet_path("standard", "2017-04", "blitz", base_dir=temp_dir)
-            table = pq.read_table(out_path)
-            self.assertEqual(table.column_names, expected_cols)
-            self.assertEqual(table["game_id"].to_pylist(), ["PpwPOZMq"])
 
         with tempfile.TemporaryDirectory() as temp_dir:
             fake_stdin = io.TextIOWrapper(io.BytesIO(SAMPLE_PGN))
             with patch("sys.stdin", fake_stdin):
-                ingest_month("standard", "2017-04", {"blitz"}, use_stdin=True, batch_sz=10, root=temp_dir)
+                ingest_month("standard", "2017-04", {"blitz"}, batch_size=10, base_dir=temp_dir)
 
             out_path = hive_parquet_path("standard", "2017-04", "blitz", base_dir=temp_dir)
             table = pq.read_table(out_path)

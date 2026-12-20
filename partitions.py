@@ -195,9 +195,46 @@ def main() -> None:
     import argparse
     import json
 
-    parser = argparse.ArgumentParser(description="Expand partition tokens into YYYY-MM JSON.")
+    from pgn_stream import lichess_db_url
+
+    parser = argparse.ArgumentParser(description="Expand partition tokens into YYYY-MM JSON or CI matrices.")
     parser.add_argument("partitions", nargs="+")
+    parser.add_argument("--category", type=str, default=None)
+    parser.add_argument("--source", type=str, default="hf")
+    parser.add_argument("--urls", action="store_true", help="Print 'YYYY-MM URL' lines for available months.")
     args = parser.parse_args()
+
+    if args.urls:
+        if not args.category:
+            parser.error("--urls requires --category")
+        earliest = FIRST_AVAILABLE_MONTH.get(args.category, "2013-01")
+        for ym in expand_year_months(args.partitions):
+            if ym >= earliest:
+                print(ym, lichess_db_url(args.category, ym))
+        return
+
+    if args.category is not None:
+        if args.category == "all":
+            cats = ["standard", *VARIANT_CATEGORIES]
+        elif args.category == "variants":
+            cats = list(VARIANT_CATEGORIES)
+        else:
+            cats = [args.category]
+
+        months = expand_year_months(args.partitions)
+        years = sorted({m[:4] for m in months})
+        tasks: list[dict[str, str]] = []
+        if args.source == "lichess":
+            for cat in cats:
+                earliest = FIRST_AVAILABLE_MONTH.get(cat, "2013-01")
+                if cat == "standard":
+                    tasks.extend({"category": cat, "partition": ym} for ym in months if ym >= earliest)
+                else:
+                    tasks.extend({"category": cat, "partition": yr} for yr in years if f"{yr}-12" >= earliest)
+
+        print(json.dumps({"categories": cats, "tasks": tasks}))
+        return
+
     print(json.dumps(expand_year_months(args.partitions)))
 
 

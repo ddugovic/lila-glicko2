@@ -102,7 +102,16 @@ jobs:
       - name: Run unit tests
         run: python3 -m unittest discover -s tests
       - name: Prepare 2013 datasets from Lichess
-        run: python3 lichess_loader.py --category all --partitions 2013
+        run: |
+          set -euo pipefail
+          DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
+          for CAT in standard antichess atomic chess960 crazyhouse horde king-of-the-hill racing-kings three-check; do
+            python3 partitions.py 2013 --category "$CAT" --urls | while read -r YM URL; do
+              curl -fsSL --retry 3 -A "ddugovic/lila-glicko2" "$URL" \
+                | $DECOMP \
+                | python3 lichess_loader.py --category "$CAT" --partitions "$YM"
+            done
+          done
       - name: Upload smoke-test hives to Hugging Face
         if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         env:
@@ -134,50 +143,10 @@ jobs:
           RAW_PARTITIONS: ${{ github.event.inputs.partitions }}
           RAW_SOURCE: ${{ github.event.inputs.source }}
         run: |
-          python3 - <<'PY'
-          import json, os, subprocess
-
-          ALL_VARIANTS = [
-              "antichess", "atomic", "chess960", "crazyhouse",
-              "horde", "king-of-the-hill", "racing-kings", "three-check",
-          ]
-          FIRST_YEAR = {
-              "standard": "2013", "chess960": "2013",
-              "antichess": "2014", "horde": "2014", "king-of-the-hill": "2014", "three-check": "2014",
-              "atomic": "2015",
-              "crazyhouse": "2016", "racing-kings": "2016",
-          }
-
-          raw_cat = os.environ["RAW_CAT"]
-          raw_parts = os.environ["RAW_PARTITIONS"].split()
-          source = os.environ["RAW_SOURCE"]
-
-          if raw_cat == "all":
-              cats = ["standard"] + ALL_VARIANTS
-          elif raw_cat == "variants":
-              cats = ALL_VARIANTS
-          else:
-              cats = [raw_cat]
-
-          months = json.loads(subprocess.check_output(["python3", "partitions.py", *raw_parts], text=True))
-          years = sorted({m[:4] for m in months})
-
-          ingest_tasks = []
-          if source == "lichess":
-              for cat in cats:
-                  if cat == "standard":
-                      for m in months:
-                          ingest_tasks.append({"category": cat, "partition": m, "mode": "stdin"})
-                  else:
-                      for y in years:
-                          if y >= FIRST_YEAR[cat]:
-                              ingest_tasks.append({"category": cat, "partition": y, "mode": "batch"})
-
-          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
-              fh.write(f"tune_categories={json.dumps(cats)}\n")
-              fh.write(f"ingest_tasks={json.dumps(ingest_tasks)}\n")
-              fh.write(f"has_ingest={'true' if ingest_tasks else 'false'}\n")
-          PY
+          MATRIX_JSON=$(python3 partitions.py $RAW_PARTITIONS --category "$RAW_CAT" --source "$RAW_SOURCE")
+          echo "tune_categories=$(echo "$MATRIX_JSON" | jq -c '.categories')" >> "$GITHUB_OUTPUT"
+          echo "ingest_tasks=$(echo "$MATRIX_JSON" | jq -c '.tasks')" >> "$GITHUB_OUTPUT"
+          echo "has_ingest=$(echo "$MATRIX_JSON" | jq -r '.tasks | length > 0')" >> "$GITHUB_OUTPUT"
 
   ingest:
     needs: prepare-matrices
@@ -215,15 +184,13 @@ jobs:
             SPEED_ARGS=(--speed "$SPEED")
           fi
 
-          if [ "${{ matrix.task.mode }}" = "stdin" ]; then
-            URL="https://lichess.org{PART}.pgn.zst"
-            DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
+          DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
+          python3 partitions.py "$PART" --category "$CAT" --urls | while read -r YM URL; do
+            echo "Streaming $CAT $YM from $URL..."
             curl -fsSL --retry 3 -A "ddugovic/lila-glicko2" "$URL" \
               | $DECOMP \
-              | python3 fast_stdin_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$PART" --stdin
-          else
-            python3 fast_stdin_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$PART"
-          fi
+              | python3 lichess_loader.py --category "$CAT" "${SPEED_ARGS[@]}" --partitions "$YM"
+          done
       - name: Upload ${{ matrix.task.category }} (${{ matrix.task.partition }}) hives to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
