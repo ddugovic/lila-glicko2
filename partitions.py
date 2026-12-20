@@ -195,8 +195,6 @@ def main() -> None:
     import argparse
     import json
 
-    from pgn_stream import lichess_db_url
-
     parser = argparse.ArgumentParser(description="Expand partition tokens into YYYY-MM JSON or CI matrices.")
     parser.add_argument("partitions", nargs="+")
     parser.add_argument("--category", type=str, default=None)
@@ -205,6 +203,8 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.urls:
+        from pgn_stream import lichess_db_url
+
         if not args.category:
             parser.error("--urls requires --category")
         earliest = FIRST_AVAILABLE_MONTH.get(args.category, "2013-01")
