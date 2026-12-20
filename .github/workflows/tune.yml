@@ -186,8 +186,7 @@ jobs:
             echo "Streaming $CAT $YM (4 parallel streams)..."
             rclone cat \
               --user-agent "ddugovic/lila-glicko2" \
-              --multi-thread-streams="$STREAMS" \
-              --multi-thread-chunk-size=16M \
+              --multi-thread-streams=4 \
               --buffer-size=64M \
               --retries=5 \
               --low-level-retries=10 \
