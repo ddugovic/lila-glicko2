@@ -153,11 +153,6 @@ jobs:
       matrix:
         task: ${{ fromJSON(needs.prepare-matrices.outputs.ingest_tasks) }}
     steps:
-      - name: Free up disk space
-        if: ${{ matrix.task.category == 'standard' }}
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL
-          df -h
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
