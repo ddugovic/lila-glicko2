@@ -182,11 +182,16 @@ jobs:
             SPEED_ARGS=(--speed "$SPEED")
           fi
 
+          CONNECTIONS=1
+          if [ "$CAT" = "standard" ]; then
+            CONNECTIONS=8
+          fi
+
           DECOMP=$(command -v pzstd >/dev/null 2>&1 && echo "pzstd -dc" || echo "zstd -dc -T0")
           python3 partitions.py "$PART" --category "$CAT" --urls | while read -r YM URL; do
             TMP_ZST="/tmp/${CAT}_${YM}.pgn.zst"
             echo "Downloading $CAT $YM from $URL..."
-            aria2c -c -x 4 -s 4 -k 16M --file-allocation=none \
+            aria2c -c -x "$CONNECTIONS" -s "$CONNECTIONS" -k 16M --file-allocation=none \
               --max-tries=5 --retry-wait=10 \
               --show-console-readout=false --console-log-level=warn --summary-interval=30 \
               -U "ddugovic/lila-glicko2" \
