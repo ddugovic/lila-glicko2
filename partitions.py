@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from itertools import product
 
 LILA_RATING_PERIOD_DAYS = 1.0 / 0.21436  # ~4.66505 days
 
@@ -18,16 +19,11 @@ FIRST_AVAILABLE_MONTH: dict[str, str] = {
 
 def latest_completed_month() -> str:
     now = datetime.now(timezone.utc)
-    if now.month == 1:
-        return f"{now.year - 1}-12"
-    return f"{now.year}-{now.month - 1:02d}"
+    return f"{now.year - 1}-12" if now.month == 1 else f"{now.year}-{now.month - 1:02d}"
 
 
 def first_available_month(category: str, speed: str) -> str:
-    return max(
-        FIRST_AVAILABLE_MONTH.get(category, "2013-01"),
-        FIRST_AVAILABLE_MONTH.get(speed, "2013-01"),
-    )
+    return max(FIRST_AVAILABLE_MONTH.get(category, "2013-01"), FIRST_AVAILABLE_MONTH.get(speed, "2013-01"))
 
 
 def filter_available_year_months(category: str, speed: str, year_months: list[str]) -> list[str]:
@@ -138,6 +134,15 @@ def resolve_targets(raw_categories: list[str], raw_speeds: list[str] | None) -> 
     return targets
 
 
+def _parse_ym(token: str) -> str:
+    y, sep, m = token.partition("-")
+    ym = f"{y}-{m.zfill(2)}"
+    if sep != "-" or len(y) != 4 or not y.isdigit():
+        raise ValueError(f"Invalid partition '{token}'. Use YYYY, YYYY-MM, YYYY..YYYY, or YYYY-MM..YYYY-MM.")
+    date.fromisoformat(f"{ym}-01")
+    return ym
+
+
 def expand_partitions(partitions: list[str]) -> list[str]:
     expanded: list[str] = []
     for raw in partitions:
@@ -151,18 +156,11 @@ def expand_partitions(partitions: list[str]) -> list[str]:
             if y1 > y2:
                 raise ValueError(f"Invalid year range '{token}': start > end.")
             expanded.extend(str(y) for y in range(y1, y2 + 1))
-        elif len(start_s) == 7 and len(end_s) == 7 and start_s[4] == "-" and end_s[4] == "-":
-            y1, m1 = int(start_s[:4]), int(start_s[5:])
-            y2, m2 = int(end_s[:4]), int(end_s[5:])
-            if (y1, m1) > (y2, m2) or not (1 <= m1 <= 12 and 1 <= m2 <= 12):
+        elif len(start_s) == 7 and len(end_s) == 7:
+            ym1, ym2 = _parse_ym(start_s), _parse_ym(end_s)
+            if ym1 > ym2:
                 raise ValueError(f"Invalid month range '{token}'.")
-            cur_y, cur_m = y1, m1
-            while (cur_y, cur_m) <= (y2, m2):
-                expanded.append(f"{cur_y}-{cur_m:02d}")
-                cur_m += 1
-                if cur_m > 12:
-                    cur_m = 1
-                    cur_y += 1
+            expanded.extend(f"{y}-{m:02d}" for y, m in product(range(int(ym1[:4]), int(ym2[:4]) + 1), range(1, 13)) if ym1 <= f"{y}-{m:02d}" <= ym2)
         else:
             raise ValueError(f"Invalid range '{token}'. Use YYYY..YYYY or YYYY-MM..YYYY-MM.")
     return expanded
@@ -175,11 +173,8 @@ def resolve_partition_prefixes(partitions: list[str]) -> list[str]:
         if len(p) == 4 and p.isdigit():
             prefixes.append(f"data/year={p}/")
         else:
-            year, sep, month = p.partition("-")
-            if sep == "-" and len(year) == 4 and year.isdigit() and len(month) in (1, 2) and month.isdigit():
-                prefixes.append(f"data/year={year}/month={month.zfill(2)}/")
-            else:
-                raise ValueError(f"Invalid partition '{raw}'. Use YYYY, YYYY-MM, YYYY..YYYY, or YYYY-MM..YYYY-MM.")
+            ym = _parse_ym(p)
+            prefixes.append(f"data/year={ym[:4]}/month={ym[5:]}/")
     return prefixes
 
 
@@ -195,11 +190,8 @@ def expand_year_months(partitions: list[str]) -> list[str]:
     for token in expand_partitions(partitions):
         if len(token) == 4 and token.isdigit():
             month_list.extend(f"{token}-{m:02d}" for m in range(1, 13) if f"{token}-{m:02d}" <= latest)
-        else:
-            y, _, m = token.partition("-")
-            ym = f"{y}-{m.zfill(2)}"
-            if ym <= latest:
-                month_list.append(ym)
+        elif (ym := _parse_ym(token)) <= latest:
+            month_list.append(ym)
     return month_list
 
 
@@ -213,46 +205,31 @@ def main() -> None:
     parser.add_argument("--source", type=str, default="hf")
     args = parser.parse_args()
 
-    if args.category is not None:
-        if args.category == "all":
-            cats = ["standard", *VARIANT_CATEGORIES]
-        elif args.category == "variants":
-            cats = list(VARIANT_CATEGORIES)
-        else:
-            cats = [args.category]
-
-        tasks: list[dict[str, str]] = []
-        if args.source == "lichess":
-            latest = latest_completed_month()
-            raw_tokens = expand_partitions(args.partitions)
-            for cat in cats:
-                earliest = FIRST_AVAILABLE_MONTH.get(cat, "2013-01")
-                seen: set[str] = set()
-                for tok in raw_tokens:
-                    if len(tok) == 4 and tok.isdigit():
-                        if f"{tok}-12" < earliest or f"{tok}-01" > latest:
-                            continue
-                        if cat != "standard" or int(tok) < 2018:
-                            if tok not in seen:
-                                seen.add(tok)
-                                tasks.append({"category": cat, "partition": tok})
-                        else:
-                            for m in range(1, 13):
-                                ym = f"{tok}-{m:02d}"
-                                if earliest <= ym <= latest and ym not in seen:
-                                    seen.add(ym)
-                                    tasks.append({"category": cat, "partition": ym})
-                    else:
-                        y, _, m = tok.partition("-")
-                        ym = f"{y}-{m.zfill(2)}"
-                        if earliest <= ym <= latest and ym not in seen:
-                            seen.add(ym)
-                            tasks.append({"category": cat, "partition": ym})
-
-        print(json.dumps({"categories": cats, "tasks": tasks}))
+    if args.category is None:
+        print(json.dumps(expand_year_months(args.partitions)))
         return
 
-    print(json.dumps(expand_year_months(args.partitions)))
+    cats = ["standard", *VARIANT_CATEGORIES] if args.category == "all" else (list(VARIANT_CATEGORIES) if args.category == "variants" else [args.category])
+    tasks: list[dict[str, str]] = []
+    if args.source == "lichess":
+        latest = latest_completed_month()
+        raw_tokens = expand_partitions(args.partitions)
+        for cat in cats:
+            earliest = FIRST_AVAILABLE_MONTH.get(cat, "2013-01")
+            seen: set[str] = set()
+            for tok in raw_tokens:
+                candidates = (
+                    [tok]
+                    if len(tok) == 4 and tok.isdigit() and (cat != "standard" or int(tok) < 2018)
+                    else ([f"{tok}-{m:02d}" for m in range(1, 13)] if len(tok) == 4 and tok.isdigit() else [_parse_ym(tok)])
+                )
+                for c in candidates:
+                    lo, hi = (f"{c}-12", f"{c}-01") if len(c) == 4 else (c, c)
+                    if lo >= earliest and hi <= latest and c not in seen:
+                        seen.add(c)
+                        tasks.append({"category": cat, "partition": c})
+
+    print(json.dumps({"categories": cats, "tasks": tasks}))
 
 
 if __name__ == "__main__":
