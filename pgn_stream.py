@@ -121,6 +121,8 @@ class _ParallelRangeReader(io.RawIOBase):
 
         # Probe total file size via a 1-byte Range GET (avoids HEAD Content-Length issues)
         probe = self.http.request("GET", url, headers={"Range": "bytes=0-0"}, timeout=self.timeout)
+        if probe.status not in (200, 206):
+            raise RuntimeError(f"HTTP {probe.status} probing {url}")
         if probe.status == 206 and "Content-Range" in probe.headers:
             self.size = int(probe.headers["Content-Range"].rsplit("/", 1)[-1])
         else:

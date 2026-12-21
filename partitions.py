@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 LILA_RATING_PERIOD_DAYS = 1.0 / 0.21436  # ~4.66505 days
 
 FIRST_AVAILABLE_MONTH: dict[str, str] = {
@@ -12,6 +14,13 @@ FIRST_AVAILABLE_MONTH: dict[str, str] = {
     "racing-kings": "2016-01",
     "ultrabullet": "2017-01",
 }
+
+
+def latest_completed_month() -> str:
+    now = datetime.now(timezone.utc)
+    if now.month == 1:
+        return f"{now.year - 1}-12"
+    return f"{now.year}-{now.month - 1:02d}"
 
 
 def first_available_month(category: str, speed: str) -> str:
@@ -181,13 +190,16 @@ def make_label(category: str, speed: str, part_tag: str, date_tag: str) -> str:
 
 
 def expand_year_months(partitions: list[str]) -> list[str]:
+    latest = latest_completed_month()
     month_list: list[str] = []
     for token in expand_partitions(partitions):
         if len(token) == 4 and token.isdigit():
-            month_list.extend(f"{token}-{m:02d}" for m in range(1, 13))
+            month_list.extend(f"{token}-{m:02d}" for m in range(1, 13) if f"{token}-{m:02d}" <= latest)
         else:
             y, _, m = token.partition("-")
-            month_list.append(f"{y}-{m.zfill(2)}")
+            ym = f"{y}-{m.zfill(2)}"
+            if ym <= latest:
+                month_list.append(ym)
     return month_list
 
 
@@ -210,15 +222,27 @@ def main() -> None:
             cats = [args.category]
 
         months = expand_year_months(args.partitions)
-        years = sorted({m[:4] for m in months})
         tasks: list[dict[str, str]] = []
         if args.source == "lichess":
+            latest = latest_completed_month()
+            raw_tokens = expand_partitions(args.partitions)
             for cat in cats:
                 earliest = FIRST_AVAILABLE_MONTH.get(cat, "2013-01")
                 if cat == "standard":
-                    tasks.extend({"category": cat, "partition": ym} for ym in months if ym >= earliest)
+                    tasks.extend({"category": cat, "partition": ym} for ym in months if earliest <= ym <= latest)
                 else:
-                    tasks.extend({"category": cat, "partition": yr} for yr in years if f"{yr}-12" >= earliest)
+                    seen: set[str] = set()
+                    for tok in raw_tokens:
+                        if len(tok) == 4 and tok.isdigit():
+                            if f"{tok}-12" >= earliest and f"{tok}-01" <= latest and tok not in seen:
+                                seen.add(tok)
+                                tasks.append({"category": cat, "partition": tok})
+                        else:
+                            y, _, m = tok.partition("-")
+                            ym = f"{y}-{m.zfill(2)}"
+                            if earliest <= ym <= latest and ym not in seen:
+                                seen.add(ym)
+                                tasks.append({"category": cat, "partition": ym})
 
         print(json.dumps({"categories": cats, "tasks": tasks}))
         return

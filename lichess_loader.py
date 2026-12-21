@@ -8,7 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from partitions import (
-    expand_partitions,
+    expand_year_months,
     filter_available_year_months,
     first_available_month,
     make_label,
@@ -42,7 +42,7 @@ def ingest_month(
     batch_size: int = 500_000,
     base_dir: str = "data",
 ) -> None:
-    """Streams a monthly Lichess PGN archive via fsspec and writes sorted Hive Parquet files."""
+    """Streams a monthly Lichess PGN archive over parallel HTTP Range connections and writes sorted Hive Parquet files."""
     t0 = time.perf_counter()
     url = lichess_db_url(category, year_month)
     valid_speeds = {s for s in speeds if s != "realtime" and filter_available_year_months(category, s, [year_month])}
@@ -146,13 +146,7 @@ def prepare_datasets_from_lichess(
     base_dir: str = "data",
 ) -> dict[tuple[str, str], tuple[str, list[str]]]:
     """Resolves existing Hive Parquet shards on disk for downstream tuning and report scripts."""
-    all_months: list[str] = []
-    for token in expand_partitions(partitions):
-        if len(token) == 4 and token.isdigit():
-            all_months.extend(f"{token}-{m:02d}" for m in range(1, 13))
-        else:
-            year, _, month = token.partition("-")
-            all_months.append(f"{year}-{month.zfill(2)}")
+    all_months = expand_year_months(partitions)
 
     ready: dict[tuple[str, str], tuple[str, list[str]]] = {}
     missing: list[str] = []
@@ -190,13 +184,7 @@ def main() -> None:
     args = parser.parse_args()
 
     targets = resolve_targets(args.category, args.speed)
-    months: list[str] = []
-    for token in expand_partitions(args.partitions):
-        if len(token) == 4 and token.isdigit():
-            months.extend(f"{token}-{m:02d}" for m in range(1, 13))
-        else:
-            year, _, month = token.partition("-")
-            months.append(f"{year}-{month.zfill(2)}")
+    months = expand_year_months(args.partitions)
 
     grouped: dict[tuple[str, str], set[str]] = defaultdict(set)
     for cat, speed in targets:
