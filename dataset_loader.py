@@ -88,7 +88,7 @@ def prepare_datasets(
         out_path = f"{label}_rd_tuning.parquet"
         if not refresh and os.path.exists(out_path):
             cached_columns = pq.read_schema(out_path).names
-            if "white_elo" not in cached_columns and "black_elo" not in cached_columns:
+            if "white_elo" not in cached_columns and "black_elo" not in cached_columns and "WhiteElo" not in cached_columns and "BlackElo" not in cached_columns:
                 print(f"Using cached Parquet file: {out_path}")
                 ready[(cat, speed)] = (label, out_path)
                 continue
@@ -104,11 +104,17 @@ def prepare_datasets(
     con.execute("SET memory_limit = '10GB';")
     con.execute("SET temp_directory = '/tmp/duckdb_spill';")
 
-    base_where = ["white IS NOT NULL", "black IS NOT NULL", "score IS NOT NULL", "timestamp IS NOT NULL"]
+    base_where = [
+        "White IS NOT NULL",
+        "Black IS NOT NULL",
+        "Result IN ('1-0', '0-1', '1/2-1/2')",
+        "UTCDate IS NOT NULL",
+        "UTCTime IS NOT NULL",
+    ]
     if start_date:
-        base_where.append(f"timestamp >= epoch(DATE '{start_date}')")
+        base_where.append(f"UTCDate >= DATE '{start_date}'")
     if end_date:
-        base_where.append(f"timestamp < epoch(DATE '{end_date}' + INTERVAL '1 day')")
+        base_where.append(f"UTCDate <= DATE '{end_date}'")
     base_where_sql = " AND ".join(base_where)
 
     for repo_id, repo_targets in by_repo.items():
@@ -155,9 +161,14 @@ def prepare_datasets(
                         try:
                             con.execute(f"""
                             COPY (
-                                SELECT white, black, score, timestamp, time_control,
-                                    COALESCE(white_title, '') AS white_title,
-                                    COALESCE(black_title, '') AS black_title
+                                SELECT
+                                    White AS white,
+                                    Black AS black,
+                                    CASE Result WHEN '1-0' THEN 1.0 WHEN '0-1' THEN 0.0 ELSE 0.5 END AS score,
+                                    (epoch(UTCDate) + epoch(UTCTime))::BIGINT AS timestamp,
+                                    TimeControl AS time_control,
+                                    COALESCE(WhiteTitle, '') AS white_title,
+                                    COALESCE(BlackTitle, '') AS black_title
                                 FROM read_parquet('{local_raw}')
                                 WHERE {base_where_sql}
                             ) TO '{part_path}' (FORMAT PARQUET, COMPRESSION ZSTD);

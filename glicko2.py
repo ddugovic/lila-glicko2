@@ -36,19 +36,46 @@ def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = 
     con.execute("SET preserve_insertion_order = false;")
     con.execute("SET threads = 2;")
     try:
-        try:
-            con.execute(f"SELECT white_title, black_title FROM {src_sql} LIMIT 0")
-            has_titles = True
-        except Exception:
-            has_titles = False
+        cols = {row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {src_sql}").fetchall()}
+        if {"White", "Black", "Result", "UTCDate", "UTCTime"}.issubset(cols):
+            has_titles = {"WhiteTitle", "BlackTitle"}.issubset(cols)
+            title_select = "COALESCE(WhiteTitle, '') AS white_title, COALESCE(BlackTitle, '') AS black_title" if has_titles else "'' AS white_title, '' AS black_title"
+            con.execute(f"""
+                CREATE TEMP VIEW normalized_games AS
+                SELECT
+                    White AS white,
+                    Black AS black,
+                    CASE Result WHEN '1-0' THEN 1.0 WHEN '0-1' THEN 0.0 ELSE 0.5 END AS score,
+                    (epoch(UTCDate) + epoch(UTCTime))::BIGINT AS timestamp,
+                    {title_select}
+                FROM {src_sql}
+                WHERE White IS NOT NULL
+                  AND Black IS NOT NULL
+                  AND Result IN ('1-0', '0-1', '1/2-1/2')
+                  AND UTCDate IS NOT NULL
+                  AND UTCTime IS NOT NULL;
+            """)
+        else:
+            has_titles = {"white_title", "black_title"}.issubset(cols)
+            title_select = "COALESCE(white_title, '') AS white_title, COALESCE(black_title, '') AS black_title" if has_titles else "'' AS white_title, '' AS black_title"
+            con.execute(f"""
+                CREATE TEMP VIEW normalized_games AS
+                SELECT
+                    white,
+                    black,
+                    score,
+                    timestamp,
+                    {title_select}
+                FROM {src_sql};
+            """)
 
-        con.execute(f"""
+        con.execute("""
             CREATE TEMP TABLE players AS
             SELECT username, (ROW_NUMBER() OVER (ORDER BY username) - 1)::INTEGER AS id
             FROM (
-                SELECT white AS username FROM {src_sql}
+                SELECT white AS username FROM normalized_games
                 UNION
-                SELECT black AS username FROM {src_sql}
+                SELECT black AS username FROM normalized_games
             );
         """)
 
@@ -61,10 +88,10 @@ def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = 
                     SELECT DISTINCT username, title_id
                     FROM (
                         SELECT white AS username, {_title_id_sql("white_title")} AS title_id
-                        FROM {src_sql}
+                        FROM normalized_games
                         UNION ALL
                         SELECT black AS username, {_title_id_sql("black_title")} AS title_id
-                        FROM {src_sql}
+                        FROM normalized_games
                     )
                     WHERE title_id >= 0
                 );
@@ -99,7 +126,7 @@ def load_encoded_games(parquet_path: str | list[str], include_bot_flags: bool = 
                 g.score::FLOAT AS score,
                 g.timestamp::INTEGER AS timestamp
                 {title_columns}
-            FROM {src_sql} g
+            FROM normalized_games g
             JOIN players pw ON g.white = pw.username
             JOIN players pb ON g.black = pb.username
             {title_joins}

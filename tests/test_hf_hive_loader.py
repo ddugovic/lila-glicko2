@@ -1,3 +1,4 @@
+import datetime as dt
 import os
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from dataset_loader import prepare_datasets
+from lichess_loader import ARROW_FIELDS
 from partitions import hive_repo_id
 
 
@@ -30,19 +32,22 @@ class HfHiveLoaderTests(unittest.TestCase):
                 root = Path(temp_dir)
                 os.chdir(root)
                 hive = root / "source.parquet"
-                timestamps = (1577836800, 1577923200)
                 pq.write_table(
                     pa.table(
                         {
-                            "game_id": ["abc123", "def456"],
-                            "white": ["alpha", "gamma"],
-                            "black": ["beta", "delta"],
-                            "score": [1.0, 0.5],
-                            "timestamp": list(timestamps),
-                            "time_control": ["180+0", "180+0"],
-                            "white_title": ["FM", ""],
-                            "black_title": ["", "IM"],
-                        }
+                            "Event": ["Rated Blitz game", "Rated Blitz game"],
+                            "Site": ["https://lichess.org", "https://lichess.org"],
+                            "White": ["alpha", "gamma"],
+                            "Black": ["beta", "delta"],
+                            "Result": ["1-0", "1/2-1/2"],
+                            "UTCDate": [dt.date(2020, 1, 1), dt.date(2020, 1, 2)],
+                            "UTCTime": [dt.time(0, 0, 0), dt.time(0, 0, 0)],
+                            "TimeControl": ["180+0", "180+0"],
+                            "WhiteTitle": ["FM", ""],
+                            "BlackTitle": ["", "IM"],
+                            "Termination": ["Normal", "Time forfeit"],
+                        },
+                        schema=ARROW_FIELDS,
                     ),
                     hive,
                 )
@@ -76,8 +81,9 @@ class HfHiveLoaderTests(unittest.TestCase):
                     ["white", "black", "score", "timestamp", "time_control", "white_title", "black_title"],
                 )
                 self.assertEqual(result["white"].to_pylist(), ["alpha"])
+                self.assertEqual(result["timestamp"].to_pylist(), [1577836800])
                 self.assertEqual(result["white_title"].to_pylist(), ["FM"])
-                self.assertNotIn("game_id", result.column_names)
+                self.assertNotIn("Site", result.column_names)
             finally:
                 os.chdir(original_cwd)
 

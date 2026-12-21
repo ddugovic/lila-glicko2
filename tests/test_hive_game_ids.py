@@ -1,51 +1,91 @@
-import io
+import datetime as dt
+import os
 import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
-from lichess_loader import ARROW_FIELDS, hive_parquet_path, ingest_month
-from pgn_stream import WANTED_KEYS, _iter_header_tags, parse_game_id
-
-BASE_URL = "https://lichess.org"
-SAMPLE_PGN = (
-    b'[Event "Rated Bullet"]\n'
-    b'[Site "' + BASE_URL.encode() + b'/PpwPOZMq"]\n'
-    b'[White "Abbot"]\n'
-    b'[Black "Costello"]\n'
-    b'[Result "0-1"]\n'
-    b'[UTCDate "2017.04.01"]\n'
-    b'[UTCTime "11:32:01"]\n'
-    b'[TimeControl "300+0"]\n'
-    b'[WhiteTitle "FM"]\n'
-    b'[BlackTitle ""]\n\n'
-    b"1. e4 c5 0-1\n\n"
-)
+from dataset_loader import prepare_datasets
+from lichess_loader import ARROW_FIELDS
+from partitions import hive_repo_id
 
 
-class HiveGameIdTests(unittest.TestCase):
-    def test_extracts_id_from_lichess_site_url(self):
-        self.assertIn(b"Site", WANTED_KEYS)
-        self.assertEqual(parse_game_id(f"{BASE_URL}/PpwPOZMq"), "PpwPOZMq")
-        self.assertEqual(parse_game_id(f"{BASE_URL}/game/YMtjhTSi"), "YMtjhTSi")
+class FakeHfApi:
+    def __init__(self, entries):
+        self.entries = entries
+        self.repo_ids = []
 
-    def test_ingestion_schemas_omit_elo_columns(self):
-        self.assertEqual(ARROW_FIELDS.names[0], "game_id")
-        self.assertNotIn("white_elo", ARROW_FIELDS.names)
-        self.assertNotIn("black_elo", ARROW_FIELDS.names)
+    def list_repo_tree(self, repo_id, repo_type, recursive):
+        self.repo_ids.append(repo_id)
+        return self.entries
 
-    def test_hive_parquet_stream_contains_game_id(self):
-        expected_cols = ["game_id", "white", "black", "score", "timestamp", "time_control", "white_title", "black_title"]
 
+class HfHiveLoaderTests(unittest.TestCase):
+    def test_routes_standard_speed_to_personal_repo_and_loads_hive_schema(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            with patch("lichess_loader.iter_pgn_headers", side_effect=lambda _url: _iter_header_tags(io.BytesIO(SAMPLE_PGN))):
-                ingest_month("standard", "2017-04", {"blitz"}, batch_size=10, base_dir=temp_dir)
+            original_cwd = os.getcwd()
+            try:
+                root = Path(temp_dir)
+                os.chdir(root)
+                hive = root / "source.parquet"
+                pq.write_table(
+                    pa.table(
+                        {
+                            "Event": ["Rated Blitz game", "Rated Blitz game"],
+                            "Site": ["https://lichess.org", "https://lichess.org"],
+                            "White": ["alpha", "gamma"],
+                            "Black": ["beta", "delta"],
+                            "Result": ["1-0", "1/2-1/2"],
+                            "WhiteTitle": ["FM", ""],
+                            "BlackTitle": ["", "IM"],
+                            "UTCDate": [dt.date(2020, 1, 1), dt.date(2020, 1, 2)],
+                            "UTCTime": [dt.time(0, 0, 0), dt.time(0, 0, 0)],
+                            "Termination": ["Normal", "Time forfeit"],
+                            "TimeControl": ["180+0", "180+0"],
+                        },
+                        schema=ARROW_FIELDS,
+                    ),
+                    hive,
+                )
+                entry = SimpleNamespace(
+                    path="data/year=2020/month=01/speed=blitz/indexes.parquet",
+                    size=hive.stat().st_size,
+                )
+                api = FakeHfApi([entry])
 
-            out_path = hive_parquet_path("standard", "2017-04", "blitz", base_dir=temp_dir)
-            table = pq.read_table(out_path)
-            self.assertEqual(table.column_names, expected_cols)
-            self.assertEqual(table["game_id"].to_pylist(), ["PpwPOZMq"])
+                with (
+                    patch("dataset_loader.HfApi", return_value=api),
+                    patch("dataset_loader.hf_hub_download", return_value=str(hive)),
+                    patch("dataset_loader._cleanup_hf_file"),
+                ):
+                    ready = prepare_datasets(
+                        targets=[("standard", "blitz")],
+                        partitions=["2020"],
+                        part_tag="2020",
+                        date_tag="",
+                        end_date="2020-01-01",
+                        source="hf",
+                        batch_size=1,
+                    )
+
+                self.assertEqual(api.repo_ids, ["Toadofsky/blitz-chess-indexes"])
+                self.assertEqual(hive_repo_id("atomic", "realtime"), "Toadofsky/atomic-chess-indexes")
+                path = ready[("standard", "blitz")][1]
+                result = pq.read_table(path)
+                self.assertEqual(
+                    result.column_names,
+                    ["white", "black", "score", "timestamp", "time_control", "white_title", "black_title"],
+                )
+                self.assertEqual(result["white"].to_pylist(), ["alpha"])
+                self.assertEqual(result["timestamp"].to_pylist(), [1577836800])
+                self.assertEqual(result["white_title"].to_pylist(), ["FM"])
+                self.assertNotIn("Site", result.column_names)
+            finally:
+                os.chdir(original_cwd)
 
 
 if __name__ == "__main__":

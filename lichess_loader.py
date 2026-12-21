@@ -18,14 +18,17 @@ from pgn_stream import GameRow, iter_pgn_headers, lichess_db_url, parse_game_id,
 
 ARROW_FIELDS = pa.schema(
     [
-        ("game_id", pa.string()),
-        ("white", pa.string()),
-        ("black", pa.string()),
-        ("score", pa.float64()),
-        ("timestamp", pa.int64()),
-        ("time_control", pa.string()),
-        ("white_title", pa.string()),
-        ("black_title", pa.string()),
+        ("Event", pa.string()),
+        ("Site", pa.string()),
+        ("White", pa.string()),
+        ("Black", pa.string()),
+        ("Result", pa.string()),
+        ("WhiteTitle", pa.string()),
+        ("BlackTitle", pa.string()),
+        ("UTCDate", pa.date32()),
+        ("UTCTime", pa.time32("ms")),
+        ("Termination", pa.string()),
+        ("TimeControl", pa.string()),
     ]
 )
 
@@ -47,7 +50,7 @@ def ingest_month(
     url = lichess_db_url(category, year_month)
     valid_speeds = {s for s in speeds if s != "realtime" and filter_available_year_months(category, s, [year_month])}
     want_rt = "realtime" in speeds
-    cols_by_spd: dict[str, list[list]] = {s: [[] for _ in range(8)] for s in speeds}
+    cols_by_spd: dict[str, list[list]] = {s: [[] for _ in range(11)] for s in speeds}
     writers: dict[str, pq.ParquetWriter] = {}
     tmp_files: dict[str, str] = {}
 
@@ -87,19 +90,23 @@ def ingest_month(
         if not matched:
             continue
 
-        site = tags.get("Site", "")
-        gid = site[20:] if len(site) == 28 and site.startswith("https://lichess.org") else parse_game_id(site)
+        site = row.site
+        if not (len(site) == 28 and site.startswith("https://lichess.org")):
+            parse_game_id(site)
 
         for spd in matched:
             b = cols_by_spd[spd]
-            b[0].append(gid)
-            b[1].append(row.white)
-            b[2].append(row.black)
-            b[3].append(row.score)
-            b[4].append(row.timestamp)
-            b[5].append(row.time_control)
-            b[6].append(row.white_title)
-            b[7].append(row.black_title)
+            b[0].append(row.event)
+            b[1].append(site)
+            b[2].append(row.white)
+            b[3].append(row.black)
+            b[4].append(row.result)
+            b[5].append(row.white_title)
+            b[6].append(row.black_title)
+            b[7].append(row.utc_date_days)
+            b[8].append(row.utc_time_ms)
+            b[9].append(row.termination)
+            b[10].append(row.time_control)
             if len(b[0]) >= batch_size:
                 flush(spd)
 
@@ -120,7 +127,7 @@ def ingest_month(
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             t_sort = time.perf_counter()
             try:
-                con.execute(f"COPY (SELECT * FROM '{tmp}' ORDER BY timestamp ASC) TO '{dest}' (FORMAT PARQUET, COMPRESSION ZSTD);")
+                con.execute(f"COPY (SELECT * FROM '{tmp}' ORDER BY UTCDate ASC, UTCTime ASC) TO '{dest}' (FORMAT PARQUET, COMPRESSION ZSTD);")
                 (rows,) = con.execute(f"SELECT COUNT(*) FROM '{dest}'").fetchone()
                 if rows == 0:
                     os.remove(dest)
@@ -195,7 +202,7 @@ def main() -> None:
             out_path = hive_parquet_path(cat, ym, speed)
             if os.path.exists(out_path):
                 cached_cols = pq.read_schema(out_path).names
-                if cached_cols[:1] != ["game_id"] or "white_elo" in cached_cols or "black_elo" in cached_cols:
+                if cached_cols != ARROW_FIELDS.names:
                     os.remove(out_path)
             if args.refresh or not os.path.exists(out_path):
                 grouped[(cat, ym)].add(speed)

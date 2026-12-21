@@ -37,18 +37,25 @@ WANTED_KEYS: dict[bytes, str] = {
     b"TimeControl": "TimeControl",
     b"WhiteTitle": "WhiteTitle",
     b"BlackTitle": "BlackTitle",
+    b"Termination": "Termination",
 }
 
 
 class GameRow(NamedTuple):
+    event: str
+    site: str
     white: str
     black: str
+    result: str
     score: float
     timestamp: int
+    utc_date_days: int
+    utc_time_ms: int
     time_control: str
     speed: str
     white_title: str
     black_title: str
+    termination: str
 
 
 def lichess_db_url(category: str, year_month: str) -> str:
@@ -209,15 +216,17 @@ def classify_speed(event: str, time_control: str) -> str | None:
     return "classical"
 
 
-def parse_utc_epoch(utc_date: str, utc_time: str) -> tuple[int, str] | None:
-    """Converts 'YYYY.MM.DD' + 'HH:MM:SS' into (unix_epoch_seconds, 'YYYY-MM-DD')."""
+def parse_utc_epoch(utc_date: str, utc_time: str) -> tuple[int, int, int, str] | None:
+    """Converts 'YYYY.MM.DD' + 'HH:MM:SS' into (unix_epoch_s, date32_days, time32_ms, 'YYYY-MM-DD')."""
     if len(utc_date) != 10 or len(utc_time) != 8:
         return None
     try:
         year, month, day = int(utc_date[:4]), int(utc_date[5:7]), int(utc_date[8:10])
         hour, minute, second = int(utc_time[:2]), int(utc_time[3:5]), int(utc_time[6:8])
         ts = calendar.timegm((year, month, day, hour, minute, second))
-        return ts, f"{year:04d}-{month:02d}-{day:02d}"
+        days = ts // 86400
+        time_ms = ((hour * 60 + minute) * 60 + second) * 1000
+        return ts, days, time_ms, f"{year:04d}-{month:02d}-{day:02d}"
     except ValueError:
         return None
 
@@ -228,7 +237,8 @@ def parse_game_row(
     end_date: str | None = None,
 ) -> GameRow | None:
     """Validates and converts a rated PGN header dict into a typed GameRow."""
-    score = RESULT_SCORES.get(tags.get("Result", ""))
+    result = tags.get("Result", "")
+    score = RESULT_SCORES.get(result)
     if score is None:
         return None
 
@@ -240,7 +250,7 @@ def parse_game_row(
     parsed_dt = parse_utc_epoch(tags.get("UTCDate", ""), tags.get("UTCTime", ""))
     if parsed_dt is None:
         return None
-    timestamp, iso_date = parsed_dt
+    timestamp, utc_date_days, utc_time_ms, iso_date = parsed_dt
     # Lichess DB outage on 2021-03-12 (OVH Strasbourg datacenter fire aftermath)
     # produced corrupted game results; TODO: narrow to exact outage UTC window.
     if iso_date == "2021-03-12":
@@ -250,20 +260,27 @@ def parse_game_row(
     if end_date and iso_date > end_date:
         return None
 
+    event = tags.get("Event", "")
     time_control = tags.get("TimeControl", "")
-    speed = classify_speed(tags.get("Event", ""), time_control)
+    speed = classify_speed(event, time_control)
     if speed is None:
         return None
 
     return GameRow(
+        event=event,
+        site=tags.get("Site", ""),
         white=white,
         black=black,
+        result=result,
         score=score,
         timestamp=timestamp,
+        utc_date_days=utc_date_days,
+        utc_time_ms=utc_time_ms,
         time_control=time_control,
         speed=speed,
         white_title=tags.get("WhiteTitle", ""),
         black_title=tags.get("BlackTitle", ""),
+        termination=tags.get("Termination", ""),
     )
 
 
