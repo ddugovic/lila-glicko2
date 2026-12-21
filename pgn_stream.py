@@ -120,7 +120,7 @@ class _ParallelRangeReader(io.RawIOBase):
         self.timeout = float(timeout)
         retries = Retry(
             total=10,
-            backoff_factor=2.0,
+            backoff_factor=30.0,
             backoff_max=120.0,
             status_forcelist=[429, 500, 502, 503, 504],
             respect_retry_after_header=True,
