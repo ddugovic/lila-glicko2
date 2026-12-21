@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 from huggingface_hub import CommitOperationAdd, HfApi
-from huggingface_hub.errors import RepositoryNotFoundError
+from huggingface_hub.errors import HfHubHTTPError, RepositoryNotFoundError
 from huggingface_hub.utils import get_session
 
 from partitions import CATEGORY_REPOS, VALID_SPEEDS
@@ -81,7 +81,7 @@ def _retry_hf_call(fn, action_label: str):
     for attempt in range(1, MAX_UPLOAD_ATTEMPTS + 1):
         try:
             return fn()
-        except Exception as exc:
+        except (HfHubHTTPError, OSError) as exc:
             resp = getattr(exc, "response", None)
             status = getattr(resp, "status_code", None)
             rl_header = getattr(resp, "headers", {}).get("RateLimit") if resp is not None else None

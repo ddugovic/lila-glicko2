@@ -1,13 +1,19 @@
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub.errors import RepositoryNotFoundError
 
 from upload_hives import destination_for_hive, upload_hives
+
+
+class FakeRepositoryNotFoundError(RepositoryNotFoundError):
+    def __init__(self, message: str = "Repository not found"):
+        Exception.__init__(self, message)
+        self.response = None
+        self.server_message = message
 
 
 class FakeHfApi:
@@ -22,14 +28,7 @@ class FakeHfApi:
 
     def create_commit(self, **kwargs):
         if kwargs["repo_id"] not in self.existing_repos:
-            resp = SimpleNamespace(
-                status_code=404,
-                headers={},
-                text="Not Found",
-                request=SimpleNamespace(method="POST", url="https://huggingface.co"),
-                json=lambda: {},
-            )
-            raise RepositoryNotFoundError("Repository not found", response=resp)
+            raise FakeRepositoryNotFoundError()
         self.commits.append(kwargs)
 
 
