@@ -1,20 +1,22 @@
 import argparse
 import os
 import random
+import re
 import time
 from collections import defaultdict
 from pathlib import Path
 
 import pyarrow.parquet as pq
 from huggingface_hub import CommitOperationAdd, HfApi
+from huggingface_hub.errors import RepositoryNotFoundError
 from huggingface_hub.utils import get_session
 
 from partitions import CATEGORY_REPOS, VALID_SPEEDS
 
 DEFAULT_OWNER = "Toadofsky"
-MAX_UPLOAD_ATTEMPTS = 8
-BASE_BACKOFF_SECONDS = 5
-MAX_BACKOFF_SECONDS = 300
+MAX_UPLOAD_ATTEMPTS = 10
+BASE_BACKOFF_SECONDS = 15
+MAX_BACKOFF_SECONDS = 320
 
 
 def discover_hives(data_dir: str | Path) -> list[tuple[Path, str, str, str, str]]:
@@ -58,6 +60,46 @@ def destination_for_hive(owner: str, category: str, year: str, month: str, speed
     return repo_id, path_in_repo
 
 
+def _parse_reset_seconds(resp) -> float | None:
+    """Extracts exact wait time from Retry-After or IETF RateLimit headers if present."""
+    if resp is None:
+        return None
+    headers = getattr(resp, "headers", {})
+    if retry_after := headers.get("Retry-After"):
+        try:
+            return float(retry_after)
+        except ValueError:
+            pass
+    if rl := headers.get("RateLimit"):
+        if match := re.search(r"(?:^|[;,])\s*t=(\d+)", rl):
+            return float(match.group(1))
+    return None
+
+
+def _retry_hf_call(fn, action_label: str):
+    """Executes an HF API call with header-aware 429 rate-limit backoff."""
+    for attempt in range(1, MAX_UPLOAD_ATTEMPTS + 1):
+        try:
+            return fn()
+        except Exception as exc:
+            resp = getattr(exc, "response", None)
+            status = getattr(resp, "status_code", None)
+            rl_header = getattr(resp, "headers", {}).get("RateLimit") if resp is not None else None
+            if status in {401, 403} or attempt == MAX_UPLOAD_ATTEMPTS:
+                raise
+
+            reset_s = _parse_reset_seconds(resp)
+            if reset_s is not None and reset_s > 0:
+                wait_s = min(reset_s, MAX_BACKOFF_SECONDS) + random.uniform(2.0, 25.0)
+            else:
+                cap = min(BASE_BACKOFF_SECONDS * (2**attempt), MAX_BACKOFF_SECONDS)
+                wait_s = cap / 2 + random.uniform(0, cap / 2)
+
+            rl_note = f" [RateLimit: {rl_header}]" if rl_header else ""
+            print(f"  {action_label} attempt {attempt}/{MAX_UPLOAD_ATTEMPTS} failed ({exc}){rl_note}; retrying in {wait_s:.1f}s...")
+            time.sleep(wait_s)
+
+
 def _print_rate_limit(hf_token: str | None) -> None:
     try:
         headers = {"Authorization": f"Bearer {hf_token}"} if hf_token else {}
@@ -91,29 +133,28 @@ def upload_hives(data_dir: str | Path = "data", owner: str = DEFAULT_OWNER, hf_t
         ops_by_repo[repo_id].append(CommitOperationAdd(path_in_repo=path_in_repo, path_or_fileobj=str(path)))
 
     for repo_id, operations in ops_by_repo.items():
-        api.create_repo(repo_id=repo_id, repo_type="dataset", private=False, exist_ok=True)
         print(f"Committing {len(operations)} Hive file(s) -> {repo_id}")
-        for attempt in range(1, MAX_UPLOAD_ATTEMPTS + 1):
+
+        def _commit(r=repo_id, ops=operations):
             try:
-                api.create_commit(
-                    repo_id=repo_id,
+                return api.create_commit(
+                    repo_id=r,
                     repo_type="dataset",
-                    operations=operations,
-                    commit_message=f"Upload {len(operations)} hive shard(s)",
+                    operations=ops,
+                    commit_message=f"Upload {len(ops)} hive shard(s)",
                     token=hf_token,
                 )
-                break
-            except Exception as exc:
-                resp = getattr(exc, "response", None)
-                status = getattr(resp, "status_code", None)
-                rl_header = getattr(resp, "headers", {}).get("RateLimit") if resp is not None else None
-                if status in {401, 403} or attempt == MAX_UPLOAD_ATTEMPTS:
-                    raise
-                cap = min(BASE_BACKOFF_SECONDS * (2**attempt), MAX_BACKOFF_SECONDS)
-                wait_s = cap / 2 + random.uniform(0, cap / 2)
-                rl_note = f" [RateLimit: {rl_header}]" if rl_header else ""
-                print(f"  Commit to {repo_id} attempt {attempt}/{MAX_UPLOAD_ATTEMPTS} failed ({exc}){rl_note}; retrying in {wait_s:.1f}s...")
-                time.sleep(wait_s)
+            except RepositoryNotFoundError:
+                api.create_repo(repo_id=r, repo_type="dataset", private=False, exist_ok=True)
+                return api.create_commit(
+                    repo_id=r,
+                    repo_type="dataset",
+                    operations=ops,
+                    commit_message=f"Upload {len(ops)} hive shard(s)",
+                    token=hf_token,
+                )
+
+        _retry_hf_call(_commit, f"Commit to {repo_id}")
 
     if is_default_api:
         _print_rate_limit(hf_token)

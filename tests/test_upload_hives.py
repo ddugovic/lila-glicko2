@@ -1,22 +1,35 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+from huggingface_hub.errors import RepositoryNotFoundError
 
 from upload_hives import destination_for_hive, upload_hives
 
 
 class FakeHfApi:
-    def __init__(self):
+    def __init__(self, existing_repos: set[str] | None = None):
+        self.existing_repos = set(existing_repos or ())
         self.created = []
         self.commits = []
 
     def create_repo(self, **kwargs):
+        self.existing_repos.add(kwargs["repo_id"])
         self.created.append(kwargs)
 
     def create_commit(self, **kwargs):
+        if kwargs["repo_id"] not in self.existing_repos:
+            resp = SimpleNamespace(
+                status_code=404,
+                headers={},
+                text="Not Found",
+                request=SimpleNamespace(method="POST", url="https://huggingface.co"),
+                json=lambda: {},
+            )
+            raise RepositoryNotFoundError("Repository not found", response=resp)
         self.commits.append(kwargs)
 
 
@@ -47,8 +60,8 @@ class UploadHivesTests(unittest.TestCase):
             self.assertEqual(upload_hives(temp_dir, api=api), 1)
             self.assertEqual(upload_hives(temp_dir, api=api), 1)
 
-        self.assertEqual(len(api.created), 2)
-        self.assertTrue(all(call["private"] is False for call in api.created))
+        self.assertEqual(len(api.created), 1)
+        self.assertFalse(api.created[0]["private"])
         self.assertEqual(len(api.commits), 2)
         self.assertEqual(api.commits[0]["repo_id"], "Toadofsky/blitz-chess-indexes")
         self.assertEqual(
@@ -63,9 +76,10 @@ class UploadHivesTests(unittest.TestCase):
                 hive.parent.mkdir(parents=True, exist_ok=True)
                 pq.write_table(pa.table({"game_id": ["fixture"], "white": ["alpha"]}), hive)
 
-            api = FakeHfApi()
+            api = FakeHfApi(existing_repos={"Toadofsky/atomic-chess-indexes"})
             self.assertEqual(upload_hives(temp_dir, api=api), 3)
 
+        self.assertEqual(len(api.created), 0)
         self.assertEqual(len(api.commits), 1)
         self.assertEqual(api.commits[0]["repo_id"], "Toadofsky/atomic-chess-indexes")
         self.assertEqual(
