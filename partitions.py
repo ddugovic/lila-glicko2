@@ -232,7 +232,7 @@ def main() -> None:
                     if len(tok) == 4 and tok.isdigit():
                         if f"{tok}-12" < earliest or f"{tok}-01" > latest:
                             continue
-                        if cat != "standard" or int(tok) < 2019:
+                        if cat != "standard" or int(tok) < 2018:
                             if tok not in seen:
                                 seen.add(tok)
                                 tasks.append({"category": cat, "partition": tok})

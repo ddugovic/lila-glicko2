@@ -16,7 +16,7 @@ class PartitionsTests(unittest.TestCase):
             )
             self.assertEqual(partitions.expand_year_months(["2026-11", "2026-12"]), ["2026-11"])
 
-    def test_matrix_batches_variants_and_pre2019_standard_by_year_and_caps_under_256(self):
+    def test_matrix_batches_variants_and_pre2018_standard_by_year_and_caps_under_256(self):
         code = (
             "import sys, json; "
             "import partitions; "
@@ -32,8 +32,8 @@ class PartitionsTests(unittest.TestCase):
         anti_tasks = [t["partition"] for t in tasks if t["category"] == "antichess"]
 
         self.assertLessEqual(len(tasks), 256)
-        self.assertEqual(std_tasks[:6], ["2013", "2014", "2015", "2016", "2017", "2018"])
-        self.assertEqual(std_tasks[6], "2019-01")
+        self.assertEqual(std_tasks[:5], ["2013", "2014", "2015", "2016", "2017"])
+        self.assertEqual(std_tasks[5], "2018-01")
         self.assertEqual(std_tasks[-1], "2026-11")
         self.assertEqual(anti_tasks, [str(y) for y in range(2014, 2027)])
 
