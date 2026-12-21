@@ -111,7 +111,7 @@ class _ParallelRangeReader(io.RawIOBase):
     def __init__(
         self,
         url: str,
-        workers: int = 2,
+        workers: int = 4,
         chunk_size: int = 64 * 1024 * 1024,
         timeout: int = 60,
     ):
@@ -191,7 +191,7 @@ class _ParallelRangeReader(io.RawIOBase):
         super().close()
 
 
-def iter_pgn_headers(url: str, timeout: int = 60, workers: int = 2):
+def iter_pgn_headers(url: str, timeout: int = 60, workers: int = 4):
     """Streams a .pgn.zst URL over parallel HTTP Range connections and yields PGN header dicts."""
     with _ParallelRangeReader(url, workers=workers, timeout=timeout) as raw_stream:
         dctx = zstd.ZstdDecompressor()
