@@ -250,7 +250,7 @@ jobs:
           python-version: "3.11"
           cache: "pip"
           cache-dependency-path: "requirements.txt"
-      - run: pip install numpy pandas
+      - run: pip install numpy
       - uses: actions/download-artifact@v7
         with:
           pattern: sweep-*
