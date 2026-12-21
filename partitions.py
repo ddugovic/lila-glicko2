@@ -13,7 +13,7 @@ FIRST_AVAILABLE_MONTH: dict[str, str] = {
     "horde": "2015-04",
     "crazyhouse": "2016-01",
     "racing-kings": "2016-01",
-    "ultrabullet": "2017-01",
+    "ultrabullet": "2017-04",
 }
 
 

@@ -15,6 +15,26 @@ from partitions import (
 )
 
 
+def _next_ym(ym: str) -> str:
+    y, m = int(ym[:4]), int(ym[5:])
+    return f"{y + 1}-01" if m == 12 else f"{y}-{m + 1:02d}"
+
+
+def _format_month_ranges(months: list[str]) -> str:
+    if not months:
+        return ""
+    ranges: list[str] = []
+    start = prev = months[0]
+    for ym in months[1:]:
+        if ym == _next_ym(prev):
+            prev = ym
+        else:
+            ranges.append(start if start == prev else f"{start}..{prev}")
+            start = prev = ym
+    ranges.append(start if start == prev else f"{start}..{prev}")
+    return ", ".join(ranges)
+
+
 def verify_hives(
     partitions: list[str],
     categories: list[str],
@@ -40,8 +60,8 @@ def verify_hives(
         earliest = first_available_month(cat, spd)
         missing = [ym for ym in all_months if ym >= earliest and f"data/year={ym[:4]}/month={ym[5:]}/speed={spd}/indexes.parquet" not in existing]
         missing_by_repo[repo] = missing
-        suffix = f" -> {', '.join(missing)}" if missing else ""
-        print(f"{repo}: {len(existing)} present, {len(missing)} missing{suffix}")
+        suffix = f" -> {_format_month_ranges(missing)}" if missing else ""
+        print(f"{repo:<38} {len(existing):>4} present, {len(missing):>3} missing{suffix}")
 
     return missing_by_repo
 
