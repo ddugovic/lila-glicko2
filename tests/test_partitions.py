@@ -16,12 +16,12 @@ class PartitionsTests(unittest.TestCase):
             )
             self.assertEqual(partitions.expand_year_months(["2026-11", "2026-12"]), ["2026-11"])
 
-    def test_matrix_batches_variants_by_year_for_full_year_tokens(self):
+    def test_matrix_batches_variants_and_pre2019_standard_by_year_and_caps_under_256(self):
         code = (
             "import sys, json; "
             "import partitions; "
             "partitions.latest_completed_month = lambda: '2026-11'; "
-            "sys.argv = ['partitions.py', '2020', '--category', 'all', '--source', 'lichess']; "
+            "sys.argv = ['partitions.py', '2013..2026', '--category', 'all', '--source', 'lichess']; "
             "partitions.main()"
         )
         out = subprocess.check_output([sys.executable, "-c", code], text=True)
@@ -31,8 +31,11 @@ class PartitionsTests(unittest.TestCase):
         std_tasks = [t["partition"] for t in tasks if t["category"] == "standard"]
         anti_tasks = [t["partition"] for t in tasks if t["category"] == "antichess"]
 
-        self.assertEqual(std_tasks, [f"2020-{m:02d}" for m in range(1, 13)])
-        self.assertEqual(anti_tasks, ["2020"])
+        self.assertLessEqual(len(tasks), 256)
+        self.assertEqual(std_tasks[:6], ["2013", "2014", "2015", "2016", "2017", "2018"])
+        self.assertEqual(std_tasks[6], "2019-01")
+        self.assertEqual(std_tasks[-1], "2026-11")
+        self.assertEqual(anti_tasks, [str(y) for y in range(2014, 2027)])
 
     def test_matrix_preserves_exact_months_for_month_tokens(self):
         code = (

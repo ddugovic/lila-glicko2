@@ -221,28 +221,33 @@ def main() -> None:
         else:
             cats = [args.category]
 
-        months = expand_year_months(args.partitions)
         tasks: list[dict[str, str]] = []
         if args.source == "lichess":
             latest = latest_completed_month()
             raw_tokens = expand_partitions(args.partitions)
             for cat in cats:
                 earliest = FIRST_AVAILABLE_MONTH.get(cat, "2013-01")
-                if cat == "standard":
-                    tasks.extend({"category": cat, "partition": ym} for ym in months if earliest <= ym <= latest)
-                else:
-                    seen: set[str] = set()
-                    for tok in raw_tokens:
-                        if len(tok) == 4 and tok.isdigit():
-                            if f"{tok}-12" >= earliest and f"{tok}-01" <= latest and tok not in seen:
+                seen: set[str] = set()
+                for tok in raw_tokens:
+                    if len(tok) == 4 and tok.isdigit():
+                        if f"{tok}-12" < earliest or f"{tok}-01" > latest:
+                            continue
+                        if cat != "standard" or int(tok) < 2019:
+                            if tok not in seen:
                                 seen.add(tok)
                                 tasks.append({"category": cat, "partition": tok})
                         else:
-                            y, _, m = tok.partition("-")
-                            ym = f"{y}-{m.zfill(2)}"
-                            if earliest <= ym <= latest and ym not in seen:
-                                seen.add(ym)
-                                tasks.append({"category": cat, "partition": ym})
+                            for m in range(1, 13):
+                                ym = f"{tok}-{m:02d}"
+                                if earliest <= ym <= latest and ym not in seen:
+                                    seen.add(ym)
+                                    tasks.append({"category": cat, "partition": ym})
+                    else:
+                        y, _, m = tok.partition("-")
+                        ym = f"{y}-{m.zfill(2)}"
+                        if earliest <= ym <= latest and ym not in seen:
+                            seen.add(ym)
+                            tasks.append({"category": cat, "partition": ym})
 
         print(json.dumps({"categories": cats, "tasks": tasks}))
         return
