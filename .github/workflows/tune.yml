@@ -85,7 +85,7 @@ jobs:
   smoke-test:
     needs: lint
     if: ${{ github.event_name != 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -98,7 +98,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: "**/__pycache__"
-          key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
+          key: numba-${{ runner.os }}-${{ runner.arch }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
       - name: Run unit tests
         run: python3 -m unittest discover -s tests
       - name: Prepare 2013-01 datasets from Lichess
@@ -137,7 +137,7 @@ jobs:
   ingest:
     needs: prepare-matrices
     if: ${{ needs.prepare-matrices.outputs.has_ingest == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -180,7 +180,7 @@ jobs:
       && needs.lint.result == 'success'
       && (needs.ingest.result == 'success' || needs.ingest.result == 'skipped')
       && github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       max-parallel: 9
@@ -198,7 +198,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: "**/__pycache__"
-          key: numba-${{ runner.os }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
+          key: numba-${{ runner.os }}-${{ runner.arch }}-py311-${{ hashFiles('requirements.txt', 'glicko2*.py') }}
       - name: Run Glicko-2 tuning for ${{ matrix.category }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
