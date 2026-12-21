@@ -70,7 +70,7 @@ def ingest_month(
     next_log = 1_000_000
 
     print(f"  [start] Streaming {category} {year_month} from {url} ({', '.join(sorted(speeds))})...")
-    for tags in iter_pgn_headers(url):
+    for tags in iter_pgn_headers(url, workers=4 if category == "standard" else 2):
         count += 1
         if count >= next_log:
             elapsed = time.perf_counter() - t0
