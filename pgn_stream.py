@@ -118,7 +118,13 @@ class _ParallelRangeReader(io.RawIOBase):
         self.url = url
         self.chunk_size = chunk_size
         self.timeout = float(timeout)
-        retries = Retry(total=5, backoff_factor=0.5, status_forcelist=[429, 500, 502, 503, 504])
+        retries = Retry(
+            total=10,
+            backoff_factor=2.0,
+            backoff_max=120.0,
+            status_forcelist=[429, 500, 502, 503, 504],
+            respect_retry_after_header=True,
+        )
         self.http = urllib3.PoolManager(
             num_pools=1,
             maxsize=workers,
