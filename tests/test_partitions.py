@@ -28,10 +28,12 @@ class PartitionsTests(unittest.TestCase):
         payload = json.loads(out)
         tasks = payload["tasks"]
 
+        years = [t["partition"][:4] for t in tasks]
         std_tasks = [t["partition"] for t in tasks if t["category"] == "standard"]
         anti_tasks = [t["partition"] for t in tasks if t["category"] == "antichess"]
 
         self.assertLessEqual(len(tasks), 256)
+        self.assertEqual(years, sorted(years))
         self.assertEqual(std_tasks[:5], ["2013", "2014", "2015", "2016", "2017"])
         self.assertEqual(std_tasks[5], "2018-01")
         self.assertEqual(std_tasks[-1], "2026-11")

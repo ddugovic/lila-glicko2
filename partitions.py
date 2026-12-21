@@ -252,6 +252,7 @@ def main() -> None:
                         seen.add(part)
                         tasks.append({"category": cat, "partition": part})
 
+    tasks.sort(key=lambda t: (t["partition"][:4], t["category"], t["partition"]))
     print(json.dumps({"categories": cats, "tasks": tasks}))
 
 
