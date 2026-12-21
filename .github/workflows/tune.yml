@@ -85,7 +85,7 @@ jobs:
   smoke-test:
     needs: lint
     if: ${{ github.event_name != 'workflow_dispatch' }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
