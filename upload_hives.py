@@ -11,7 +11,7 @@ from huggingface_hub import CommitOperationAdd, HfApi
 from huggingface_hub.errors import HfHubHTTPError, RepositoryNotFoundError
 from huggingface_hub.utils import get_session
 
-from partitions import CATEGORY_REPOS, VALID_SPEEDS
+from partitions import VALID_CATEGORIES, VALID_SPEEDS
 
 DEFAULT_OWNER = "Toadofsky"
 MAX_UPLOAD_ATTEMPTS = 10
@@ -39,7 +39,7 @@ def discover_hives(data_dir: str | Path) -> list[tuple[Path, str, str, str, str]
         month = month_partition.removeprefix("month=")
         speed = Path(filename).stem
 
-        if category not in CATEGORY_REPOS:
+        if category not in VALID_CATEGORIES:
             raise ValueError(f"Unknown hive category in path: {path}")
         if len(year) != 4 or not year.isdigit():
             raise ValueError(f"Invalid year partition in path: {path}")

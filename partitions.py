@@ -19,11 +19,16 @@ FIRST_AVAILABLE_MONTH: dict[str, str] = {
 
 def latest_completed_month() -> str:
     now = datetime.now(timezone.utc)
-    return f"{now.year - 1}-12" if now.month == 1 else f"{now.year}-{now.month - 1:02d}"
+    if now.month == 1:
+        return f"{now.year - 1}-12"
+    return f"{now.year}-{now.month - 1:02d}"
 
 
 def first_available_month(category: str, speed: str) -> str:
-    return max(FIRST_AVAILABLE_MONTH.get(category, "2013-01"), FIRST_AVAILABLE_MONTH.get(speed, "2013-01"))
+    return max(
+        FIRST_AVAILABLE_MONTH.get(category, "2013-01"),
+        FIRST_AVAILABLE_MONTH.get(speed, "2013-01"),
+    )
 
 
 def filter_available_year_months(category: str, speed: str, year_months: list[str]) -> list[str]:
@@ -31,33 +36,33 @@ def filter_available_year_months(category: str, speed: str, year_months: list[st
     return [year_month for year_month in year_months if year_month >= earliest]
 
 
-CATEGORY_REPOS: dict[str, str] = {
-    "standard": "Lichess/standard-chess-games",
-    "antichess": "Lichess/antichess-chess-games",
-    "atomic": "Lichess/atomic-chess-games",
-    "chess960": "Lichess/chess960-chess-games",
-    "crazyhouse": "Lichess/crazyhouse-chess-games",
-    "horde": "Lichess/horde-chess-games",
-    "king-of-the-hill": "Lichess/king-of-the-hill-chess-games",
-    "racing-kings": "Lichess/racing-kings-chess-games",
-    "three-check": "Lichess/three-check-chess-games",
-}
+VALID_CATEGORIES = (
+    "standard",
+    "antichess",
+    "atomic",
+    "chess960",
+    "crazyhouse",
+    "horde",
+    "king-of-the-hill",
+    "racing-kings",
+    "three-check",
+)
+VARIANT_CATEGORIES = [c for c in VALID_CATEGORIES if c != "standard"]
+STANDARD_SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"]
+VALID_SPEEDS = ["realtime", *STANDARD_SPEEDS]
+CATEGORY_HELP = ", ".join(("all", "variants", *VALID_CATEGORIES, *STANDARD_SPEEDS))
+SPEED_HELP = ", ".join(("all", *VALID_SPEEDS))
 
+COLOR_ADV_ELO: dict[str, float] = {
+    "standard": 11.782457,
+    "crazyhouse": 20.30966,
+}
 HIVE_REPO_OWNER = "Toadofsky"
 
 
 def hive_repo_id(category: str, speed: str) -> str:
     repo_name = f"{speed}-chess-indexes" if category == "standard" else f"{category}-chess-indexes"
     return f"{HIVE_REPO_OWNER}/{repo_name}"
-
-
-VARIANT_CATEGORIES = [c for c in CATEGORY_REPOS if c != "standard"]
-STANDARD_SPEEDS = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"]
-VALID_SPEEDS = ["realtime", *STANDARD_SPEEDS]
-COLOR_ADV_ELO: dict[str, float] = {
-    "standard": 11.782457,
-    "crazyhouse": 20.30966,
-}
 
 
 def speed_where_clause(speed: str) -> str:
@@ -87,10 +92,10 @@ def resolve_targets(raw_categories: list[str], raw_speeds: list[str] | None) -> 
             if not key:
                 continue
             if key == "all":
-                cats.extend(c for c in CATEGORY_REPOS if c not in cats)
+                cats.extend(c for c in VALID_CATEGORIES if c not in cats)
             elif key == "variants":
                 cats.extend(c for c in VARIANT_CATEGORIES if c not in cats)
-            elif key in CATEGORY_REPOS:
+            elif key in VALID_CATEGORIES:
                 if key not in cats:
                     cats.append(key)
             elif key in STANDARD_SPEEDS:
@@ -98,8 +103,7 @@ def resolve_targets(raw_categories: list[str], raw_speeds: list[str] | None) -> 
                 if pair not in implicit_targets:
                     implicit_targets.append(pair)
             else:
-                valid = ", ".join(["all", "variants", *CATEGORY_REPOS, *STANDARD_SPEEDS])
-                raise ValueError(f"Unknown category '{raw}'. Valid: {valid}")
+                raise ValueError(f"Unknown category '{raw}'. Valid: {CATEGORY_HELP}")
 
     speeds: list[str] = []
     include_unsplit_variants = False
@@ -116,7 +120,7 @@ def resolve_targets(raw_categories: list[str], raw_speeds: list[str] | None) -> 
                     if key not in speeds:
                         speeds.append(key)
                 else:
-                    raise ValueError(f"Unknown speed '{raw}'. Valid: all, {', '.join(VALID_SPEEDS)}")
+                    raise ValueError(f"Unknown speed '{raw}'. Valid: {SPEED_HELP}")
 
     targets: list[tuple[str, str]] = list(implicit_targets)
     for cat in cats:
@@ -136,9 +140,9 @@ def resolve_targets(raw_categories: list[str], raw_speeds: list[str] | None) -> 
 
 def _parse_ym(token: str) -> str:
     y, sep, m = token.partition("-")
-    ym = f"{y}-{m.zfill(2)}"
     if sep != "-" or len(y) != 4 or not y.isdigit():
         raise ValueError(f"Invalid partition '{token}'. Use YYYY, YYYY-MM, YYYY..YYYY, or YYYY-MM..YYYY-MM.")
+    ym = f"{y}-{m.zfill(2)}"
     date.fromisoformat(f"{ym}-01")
     return ym
 
@@ -160,7 +164,10 @@ def expand_partitions(partitions: list[str]) -> list[str]:
             ym1, ym2 = _parse_ym(start_s), _parse_ym(end_s)
             if ym1 > ym2:
                 raise ValueError(f"Invalid month range '{token}'.")
-            expanded.extend(f"{y}-{m:02d}" for y, m in product(range(int(ym1[:4]), int(ym2[:4]) + 1), range(1, 13)) if ym1 <= f"{y}-{m:02d}" <= ym2)
+            for y, m in product(range(int(ym1[:4]), int(ym2[:4]) + 1), range(1, 13)):
+                ym = f"{y}-{m:02d}"
+                if ym1 <= ym <= ym2:
+                    expanded.append(ym)
         else:
             raise ValueError(f"Invalid range '{token}'. Use YYYY..YYYY or YYYY-MM..YYYY-MM.")
     return expanded
@@ -189,9 +196,14 @@ def expand_year_months(partitions: list[str]) -> list[str]:
     month_list: list[str] = []
     for token in expand_partitions(partitions):
         if len(token) == 4 and token.isdigit():
-            month_list.extend(f"{token}-{m:02d}" for m in range(1, 13) if f"{token}-{m:02d}" <= latest)
-        elif (ym := _parse_ym(token)) <= latest:
-            month_list.append(ym)
+            for m in range(1, 13):
+                ym = f"{token}-{m:02d}"
+                if ym <= latest:
+                    month_list.append(ym)
+        else:
+            ym = _parse_ym(token)
+            if ym <= latest:
+                month_list.append(ym)
     return month_list
 
 
@@ -209,7 +221,13 @@ def main() -> None:
         print(json.dumps(expand_year_months(args.partitions)))
         return
 
-    cats = ["standard", *VARIANT_CATEGORIES] if args.category == "all" else (list(VARIANT_CATEGORIES) if args.category == "variants" else [args.category])
+    if args.category == "all":
+        cats = ["standard", *VARIANT_CATEGORIES]
+    elif args.category == "variants":
+        cats = list(VARIANT_CATEGORIES)
+    else:
+        cats = [args.category]
+
     tasks: list[dict[str, str]] = []
     if args.source == "lichess":
         latest = latest_completed_month()
@@ -218,16 +236,21 @@ def main() -> None:
             earliest = FIRST_AVAILABLE_MONTH.get(cat, "2013-01")
             seen: set[str] = set()
             for tok in raw_tokens:
-                candidates = (
-                    [tok]
-                    if len(tok) == 4 and tok.isdigit() and (cat != "standard" or int(tok) < 2018)
-                    else ([f"{tok}-{m:02d}" for m in range(1, 13)] if len(tok) == 4 and tok.isdigit() else [_parse_ym(tok)])
-                )
-                for c in candidates:
-                    lo, hi = (f"{c}-12", f"{c}-01") if len(c) == 4 else (c, c)
-                    if lo >= earliest and hi <= latest and c not in seen:
-                        seen.add(c)
-                        tasks.append({"category": cat, "partition": c})
+                if len(tok) == 4 and tok.isdigit():
+                    if f"{tok}-12" < earliest or f"{tok}-01" > latest:
+                        continue
+                    if cat != "standard" or int(tok) < 2018:
+                        items = [tok]
+                    else:
+                        items = [f"{tok}-{m:02d}" for m in range(1, 13) if earliest <= f"{tok}-{m:02d}" <= latest]
+                else:
+                    ym = _parse_ym(tok)
+                    items = [ym] if earliest <= ym <= latest else []
+
+                for part in items:
+                    if part not in seen:
+                        seen.add(part)
+                        tasks.append({"category": cat, "partition": part})
 
     print(json.dumps({"categories": cats, "tasks": tasks}))
 

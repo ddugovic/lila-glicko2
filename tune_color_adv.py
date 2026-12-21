@@ -12,7 +12,7 @@ from glicko2 import load_encoded_games
 from glicko2_calc import STANDARD_RANKABLE_RD, VARIANT_RANKABLE_RD
 from glicko2_cohorts import compute_reference_rds
 from glicko2_math import evaluate_rating_period, sweep_color_advantages
-from partitions import CATEGORY_REPOS, LILA_RATING_PERIOD_DAYS, STANDARD_SPEEDS, VALID_SPEEDS, expand_partitions, resolve_targets
+from partitions import CATEGORY_HELP, LILA_RATING_PERIOD_DAYS, SPEED_HELP, expand_partitions, resolve_targets
 
 
 def _pick(eval_fn, idx: int, adv_elo: float) -> float:
@@ -180,9 +180,9 @@ if __name__ == "__main__":
         type=str,
         nargs="+",
         default=["variants"],
-        help=f"all, variants, {', '.join([*CATEGORY_REPOS, *STANDARD_SPEEDS])}",
+        help=CATEGORY_HELP,
     )
-    parser.add_argument("--speed", type=str, nargs="+", default=None, help=f"all, {', '.join(VALID_SPEEDS)}")
+    parser.add_argument("--speed", type=str, nargs="+", default=None, help=SPEED_HELP)
     parser.add_argument("--partitions", type=str, nargs="+", default=["2013"])
     parser.add_argument("--warmup-days", type=float, default=None)
     parser.add_argument("--summary", type=str, default=os.environ.get("GITHUB_STEP_SUMMARY"))

@@ -15,11 +15,10 @@ from glicko2 import (
 )
 from glicko2_calc import VARIANT_RANKABLE_RD
 from partitions import (
-    CATEGORY_REPOS,
+    CATEGORY_HELP,
     COLOR_ADV_ELO,
     LILA_RATING_PERIOD_DAYS,
-    STANDARD_SPEEDS,
-    VALID_SPEEDS,
+    SPEED_HELP,
     expand_partitions,
     resolve_targets,
 )
@@ -113,9 +112,9 @@ def main():
         type=str,
         nargs="+",
         default=["standard"],
-        help=f"all, variants, {', '.join([*CATEGORY_REPOS, *STANDARD_SPEEDS])}",
+        help=CATEGORY_HELP,
     )
-    parser.add_argument("--speed", type=str, nargs="+", default=None, help=f"all, {', '.join(VALID_SPEEDS)}")
+    parser.add_argument("--speed", type=str, nargs="+", default=None, help=SPEED_HELP)
     parser.add_argument("--partitions", type=str, nargs="+", default=["2013"])
     parser.add_argument("--start-date", type=str, default=None)
     parser.add_argument("--end-date", type=str, default=None)
